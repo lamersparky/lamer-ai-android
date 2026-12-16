@@ -113,8 +113,9 @@ checks = {
     ),
     "x86 F32/F16 matvec has AVX2/FMA/F16C kernels with runtime gating": (
         "lamer_dot_f32_avx2" in engine_core and "lamer_dot_f16_avx2" in engine_core
-        and "x86FloatFeatures().avx2Fma" in engine_core
-        and "x86FloatFeatures().f16c" in engine_core
+        and "lamer_cpu_has_avx2_fma" in engine_core
+        and "lamer_cpu_has_f16c" in engine_core
+        and "detectX86Features" in read("app/src/main/cpp/float_dotprod.cpp")
         and "float_dotprod.cpp" in cmake
         and "tests/float_kernel_check.cpp" in read("tests/run-native-checks.sh")
     ),
