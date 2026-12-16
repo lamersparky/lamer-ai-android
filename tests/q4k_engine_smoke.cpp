@@ -26,6 +26,12 @@ int main(){
   auto addF32=[&](const std::string& name,std::vector<uint64_t> dims){
    Tensor t;t.name=name;t.dims=std::move(dims);t.f32.resize(size_t(elements(t.dims)),0.0f);tensors.push_back(std::move(t));
   };
+  auto addF16=[&](const std::string& name,std::vector<uint64_t> dims){
+   Tensor t;t.name=name;t.dims=std::move(dims);t.type=1;
+   t.bytes.resize(size_t(elements(t.dims))*2U,0);
+   for(size_t i=0;i<t.bytes.size();i+=2){t.bytes[i]=0x00;t.bytes[i+1]=0x3c;} // half 1.0
+   tensors.push_back(std::move(t));
+  };
   auto addQ4K=[&](const std::string& name,std::vector<uint64_t> dims){
    Tensor t;t.name=name;t.dims=std::move(dims);t.type=2;
    const size_t count=size_t(elements(t.dims)/256U);
@@ -56,7 +62,7 @@ int main(){
   addF32("token_embd.weight",{V,H});addF32("output.weight",{V,H});addF32("output_norm.weight",{H});
   addF32("layers.0.attn_norm.weight",{H});
   addQ4K("layers.0.attn_q.weight",{H,H});
-  addQ6K("layers.0.attn_k.weight",{H,H});addF32("layers.0.attn_v.weight",{H,H});
+  addQ6K("layers.0.attn_k.weight",{H,H});addF16("layers.0.attn_v.weight",{H,H});
   addF32("layers.0.attn_output.weight",{H,H});addF32("layers.0.ffn_norm.weight",{H});
   addF32("layers.0.ffn_gate.weight",{F,H});addF32("layers.0.ffn_up.weight",{F,H});addF32("layers.0.ffn_down.weight",{H,F});
   addF32("output.bias",{V});tensors.back().f32[256]=10.0f;
@@ -66,7 +72,7 @@ int main(){
   for(const auto& token:vocab)ws(o,token);
   for(const auto& t:tensors){
    ws(o,t.name);w32(o,t.type);w32(o,uint32_t(t.dims.size()));for(uint64_t d:t.dims)w64(o,d);
-   if(t.type==2||t.type==3){w64(o,t.bytes.size());o.write(reinterpret_cast<const char*>(t.bytes.data()),std::streamsize(t.bytes.size()));}
+   if(t.type==1||t.type==2||t.type==3){w64(o,t.bytes.size());o.write(reinterpret_cast<const char*>(t.bytes.data()),std::streamsize(t.bytes.size()));}
    else {w64(o,t.f32.size()*4U);for(float value:t.f32)wf(o,value);}
   }
   o.close();
@@ -77,7 +83,7 @@ int main(){
    [&](const std::string& piece){output+=piece;return true;},error);
   engine.unloadModel();std::remove(path.c_str());
   if(!ok||output!="OK"){std::cerr<<"FAIL Q4_K model generation: "<<(error.empty()?output:error)<<"\n";return 1;}
-  std::cout<<"PASS LAMER-LM parser, memory-mapped Q4_K/Q6_K tensors, quantized matvec and generation\n";
+  std::cout<<"PASS LAMER-LM parser, mapped F16/Q4_K/Q6_K tensors, mixed-precision matvec and generation\n";
   return 0;
  }catch(const std::exception& e){std::remove(path.c_str());std::cerr<<"FAIL Q4_K engine smoke: "<<e.what()<<"\n";return 1;}
 }
