@@ -15,6 +15,9 @@ int main(){try{
  std::vector<int8_t> dotA(39),dotB(39);int32_t dotExpected=0;
  for(size_t i=1;i<38;++i){dotA[i]=int8_t(int(i%13)-6);dotB[i]=int8_t(int(i%9)-4);dotExpected+=int32_t(dotA[i])*int32_t(dotB[i]);}
  check(lamer_dotprod_i8(dotA.data()+1,dotB.data()+1,37)==dotExpected,"ARM SDOT/x86 AVX2/scalar dot dispatch, unaligned and tail");
+ std::vector<int8_t> extremeA(32,-128),extremeB(32,-128);
+ check(lamer_dotprod_i8(extremeA.data(),extremeB.data(),extremeA.size())==32*128*128,
+       "integer dot handles full signed int8 range without intermediate saturation");
 
  putHalf(block.data(),0x3c00); // d = 1
  putHalf(block.data()+2,0x3c00); // dmin = 1
