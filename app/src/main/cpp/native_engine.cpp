@@ -1,5 +1,6 @@
 #include "lamer_engine.hpp"
 #include <jni.h>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <vector>
