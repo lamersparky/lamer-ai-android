@@ -66,6 +66,11 @@ int main(){
   addF32("layers.0.attn_output.weight",{H,H});addF32("layers.0.ffn_norm.weight",{H});
   addF32("layers.0.ffn_gate.weight",{F,H});addF32("layers.0.ffn_up.weight",{F,H});addF32("layers.0.ffn_down.weight",{H,F});
   addF32("output.bias",{V});tensors.back().f32[256]=10.0f;
+  for(auto& t:tensors){
+   if(t.name=="token_embd.weight"||t.name=="output_norm.weight"||
+      t.name=="layers.0.attn_norm.weight"||t.name=="layers.0.ffn_norm.weight")
+    std::fill(t.f32.begin(),t.f32.end(),1.0f);
+  }
   std::ofstream o(path,std::ios::binary);o.write("LAMERLM1",8);
   w32(o,1);w32(o,V);w32(o,H);w32(o,F);w32(o,1);w32(o,1);w32(o,1);w32(o,2048);
   w32(o,UINT32_MAX);w32(o,257);w32(o,1);wf(o,1e-5f);wf(o,10000.0f);w32(o,uint32_t(tensors.size()));w32(o,0);
