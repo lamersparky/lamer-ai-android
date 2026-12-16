@@ -87,3 +87,28 @@ extern "C" float lamer_dot_f16_avx2(const uint8_t* weights,const float* input,si
     return sum;
 #endif
 }
+
+extern "C" void lamer_axpy_f32_avx2(float* destination,const float* source,float scale,size_t n) {
+    if(!destination||!source)return;
+#if defined(__x86_64__) && defined(__AVX2__) && defined(__FMA__)
+    const __m256 factor=_mm256_set1_ps(scale);
+    size_t i=0;
+    for(;i+32<=n;i+=32) {
+        __m256 d0=_mm256_loadu_ps(destination+i);
+        __m256 d1=_mm256_loadu_ps(destination+i+8);
+        __m256 d2=_mm256_loadu_ps(destination+i+16);
+        __m256 d3=_mm256_loadu_ps(destination+i+24);
+        d0=_mm256_fmadd_ps(factor,_mm256_loadu_ps(source+i),d0);
+        d1=_mm256_fmadd_ps(factor,_mm256_loadu_ps(source+i+8),d1);
+        d2=_mm256_fmadd_ps(factor,_mm256_loadu_ps(source+i+16),d2);
+        d3=_mm256_fmadd_ps(factor,_mm256_loadu_ps(source+i+24),d3);
+        _mm256_storeu_ps(destination+i,d0);
+        _mm256_storeu_ps(destination+i+8,d1);
+        _mm256_storeu_ps(destination+i+16,d2);
+        _mm256_storeu_ps(destination+i+24,d3);
+    }
+    for(;i<n;++i)destination[i]=std::fma(scale,source[i],destination[i]);
+#else
+    for(size_t i=0;i<n;++i)destination[i]=std::fma(scale,source[i],destination[i]);
+#endif
+}
