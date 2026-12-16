@@ -124,3 +124,33 @@ extern "C" int32_t lamer_dot_q6_subgroup(const uint8_t* low,const uint8_t* high,
     return result;
 #endif
 }
+
+
+extern "C" void lamer_dot_q4_block(const uint8_t* packed,const int8_t* activations,int32_t* output) {
+    if(!packed||!activations||!output)return;
+    for(unsigned group=0;group<8;++group)
+        output[group]=lamer_dot_q4_group(packed+(group/2U)*32U,
+                                         activations+group*32U,(group&1U)!=0);
+}
+
+extern "C" void lamer_dot_q6_block(const uint8_t* block,const int8_t* activations,
+                                    const int16_t* sums,int32_t* output) {
+    if(!block||!activations||!sums||!output)return;
+    for(unsigned halfBlock=0;halfBlock<2;++halfBlock) {
+        const uint8_t* ql=block+halfBlock*64U;
+        const uint8_t* qh=block+128U+halfBlock*32U;
+        for(unsigned segment=0;segment<4;++segment) {
+            const uint8_t* low=ql+((segment&1U)?32U:0U);
+            const unsigned lowShift=segment>=2U?4U:0U;
+            const unsigned highShift=segment*2U;
+            const unsigned group=halfBlock*4U+segment;
+            for(unsigned subgroup=0;subgroup<2;++subgroup) {
+                const unsigned slot=group*2U+subgroup;
+                const int8_t* a=activations+group*32U+subgroup*16U;
+                const int32_t unsignedDot=lamer_dot_q6_subgroup(
+                    low+subgroup*16U,qh+subgroup*16U,lowShift,highShift,a);
+                output[slot]=unsignedDot-32*int32_t(sums[slot]);
+            }
+        }
+    }
+}
