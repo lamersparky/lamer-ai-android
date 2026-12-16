@@ -6,6 +6,9 @@
 #if defined(__ANDROID__) && defined(__aarch64__)
 #include <sys/auxv.h>
 #endif
+#if defined(__x86_64__)
+#include <cpuid.h>
+#endif
 #if defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
@@ -190,9 +193,29 @@ bool hasArmDotProd() {
  return available;
 }
 #endif
+#if defined(__x86_64__)
+bool hasX86Avx2() {
+ static const bool available=[] {
+  uint32_t eax=0,ebx=0,ecx=0,edx=0;
+  if(!__get_cpuid(1,&eax,&ebx,&ecx,&edx))return false;
+  const uint32_t required=(1U<<27)|(1U<<28); // OSXSAVE + AVX
+  if((ecx&required)!=required)return false;
+  uint32_t xcr0=0,xcr1=0;
+  __asm__ volatile(".byte 0x0f,0x01,0xd0":"=a"(xcr0),"=d"(xcr1):"c"(0));
+  (void)xcr1;
+  if((xcr0&0x6U)!=0x6U)return false; // OS has enabled XMM and YMM state.
+  if(!__get_cpuid_count(7,0,&eax,&ebx,&ecx,&edx))return false;
+  return (ebx&(1U<<5))!=0; // AVX2.
+ }();
+ return available;
+}
+#endif
 int32_t dotI8(const int8_t* a,const int8_t* b,size_t n) {
 #if defined(__ANDROID__) && defined(__aarch64__)
  if(hasArmDotProd())return lamer_dotprod_i8(a,b,n);
+#endif
+#if defined(__x86_64__)
+ if(hasX86Avx2())return lamer_dotprod_i8(a,b,n);
 #endif
 #if defined(__ARM_FEATURE_DOTPROD)
  int32x4_t accum=vdupq_n_s32(0);
