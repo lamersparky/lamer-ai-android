@@ -134,6 +134,7 @@ class MainActivity : Activity() {
             store.add("assistant", finalText)
             runOnUiThread {
                 reply.text = finalText; sending = false; sendButton.isEnabled = true; stopButton.isEnabled = false
+                status.text = engine.nativeLastPerformance()
                 if (preferences.getBoolean("speak_replies", false)) speakReply(finalText)
                 val listen = Button(this@MainActivity).apply { text = "LISTEN"; setOnClickListener { speakReply(finalText) } }
                 transcript.addView(listen)
