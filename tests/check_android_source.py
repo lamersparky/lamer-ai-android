@@ -120,7 +120,9 @@ checks = {
         and "tests/float_kernel_check.cpp" in read("tests/run-native-checks.sh")
     ),
     "x86 attention dot and value accumulation use AVX2/FMA": (
-        "dotFloat(q.data()" in engine_core and "lamer_dot_f32_avx2(a,b,n)" in engine_core
+        "dotFloat(q.data()" in engine_core
+        and "dotF32Weights(reinterpret_cast<const uint8_t*>(a),b,n)" in engine_core
+        and "lamer_cpu_has_avx2_fma()" in engine_core
         and "addScaled(att.data()+qb" in engine_core
         and "lamer_axpy_f32_avx2" in read("app/src/main/cpp/float_dotprod.cpp")
         and "AVX2 attention AXPY" in read("tests/float_kernel_check.cpp")
