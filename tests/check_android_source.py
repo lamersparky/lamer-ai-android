@@ -13,6 +13,7 @@ activity = read("app/src/main/java/com/lamersparky/lamerai/MainActivity.kt")
 engine_kt = read("app/src/main/java/com/lamersparky/lamerai/core/NativeEngine.kt")
 engine_cpp = read("app/src/main/cpp/native_engine.cpp")
 engine_core = read("app/src/main/cpp/lamer_engine.cpp")
+gguf_engine = read("app/src/main/cpp/gguf_engine.cpp")
 float_kernels = read("app/src/main/cpp/float_dotprod.cpp")
 cmake = read("app/src/main/cpp/CMakeLists.txt")
 gemma4 = read("app/src/main/cpp/gemma4_text.cpp")
@@ -35,21 +36,30 @@ checks = {
     "Application uses the in-tree C++ JNI inference engine": (
         'System.loadLibrary("lamerai-native")' in engine_kt
         and "Java_com_lamersparky_lamerai_core_NativeEngine_nativeGenerate" in engine_cpp
-        and "LAMER Native Inference Engine" in engine_core
+        and "LAMER Native Engine" in engine_core
     ),
-    "Android native target has no llama.cpp or GGML dependency": (
-        "llama.cpp" not in cmake and "ggml" not in cmake.lower()
-        and "llama.h" not in engine_cpp and "LAMER_HAS_LLAMA_CPP" not in engine_cpp
+    "Android APK embeds a pinned llama.cpp GGUF runtime": (
+        "FetchContent_Declare(" in cmake
+        and "GIT_TAG e14727229fb6b5abacc03f2e4d77e02a3f30b861" in cmake
+        and "target_link_libraries(lamerai-native PRIVATE llama)" in cmake
+        and "gguf_engine.cpp" in cmake
+        and "llama_model_load_from_file" in gguf_engine
+        and "llama_tokenize" in gguf_engine
+        and "llama_process" in gguf_engine
+        and "llama_model_chat_template" in gguf_engine
     ),
-    "Native engine exposes LAMER-LM v1 format": (
+    "Native engine dispatches GGUF while retaining LAMER-LM v1": (
         "LAMERLM1" in engine_core and "LAMER-LM v1" in engine_core
-        and 'extension.equals("lmodel", true)' in models
-        and 'endsWith(".lmodel"' in models
+        and "GgufEngine" in engine_core
+        and 'p.compare(p.size()-5,5,".gguf")==0' in engine_core
+        and 'std::memcmp(magic,"GGUF",4)==0' in engine_core
+        and 'MODEL_EXTENSIONS = setOf("gguf", "lmodel")' in models
     ),
-    "LAMER models import into private storage": (
+    "GGUF and LAMER models import into private storage": (
         'File(context.filesDir, "models")' in models
         and 'ACTION_OPEN_DOCUMENT' in activity
-        and 'IMPORT .LMODEL PACKAGE' in activity
+        and 'IMPORT .GGUF / .LMODEL' in activity
+        and 'Intent.EXTRA_ALLOW_MULTIPLE, true' in activity
     ),
     "Mobile context presets stay within the runtime limit": (
         "setOf(2048, 4096, 8192, 16384, 32768)" in models
