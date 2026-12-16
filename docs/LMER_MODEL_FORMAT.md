@@ -20,7 +20,7 @@ All fields and tensor payloads are little-endian and are read sequentially.
 6. Exactly vocabulary-size token entries: each is `u32 byte_length` followed by raw UTF-8 bytes. Tokenizer type 0 uses greedy longest-token matching. A complete byte-fallback vocabulary is recommended.
 7. Exactly tensor-count tensor entries:
    - `u32` name length, then UTF-8 tensor name;
-   - `u32` dtype: 0 = F32, 1 = IEEE-754 F16;
+   - `u32` dtype: 0 = F32, 1 = IEEE-754 F16, 2 = GGML-compatible Q4_K (256 values per 144-byte super-block);
    - `u32` rank (1 through 4);
    - rank dimensions as `u64`;
    - `u64` payload byte length;
