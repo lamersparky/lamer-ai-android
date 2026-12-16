@@ -55,7 +55,9 @@ jobs:
             echo "$SDK_ROOT/platform-tools"
             echo "$SDK_ROOT/cmdline-tools/latest/bin"
           } >> "$GITHUB_PATH"
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
           "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-36" \
