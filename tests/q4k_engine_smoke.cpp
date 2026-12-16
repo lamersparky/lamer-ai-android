@@ -47,7 +47,7 @@ int main(){
    for(size_t b=0;b<count;++b){
     uint8_t* block=t.bytes.data()+b*210U;
     for(unsigned i=0;i<128;++i)block[i]=0x11;
-    for(unsigned i=128;i<192;++i)block[i]=0x55;
+    for(unsigned i=128;i<192;++i)block[i]=0xaa;
     for(unsigned i=192;i<208;++i)block[i]=1;
     block[208]=0x00;block[209]=0x3c;
    }
