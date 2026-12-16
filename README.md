@@ -18,7 +18,11 @@ The runtime loads the first LAMER-owned model package format, **LAMER-LM v1 (`.l
 
 **Important compatibility limit:** This prototype is not yet compatible with GGUF files or Gemma 4. It does not yet include a converter from Hugging Face/GGUF model weights and tokenizers. The current architecture is a dense LLaMA-style decoder; Gemma-specific layer details, MoE, multimodal inputs, and Gemma 4's mobile runtime profile are not implemented. Existing `.gguf` files cannot be used by simply renaming them to `.lmodel`.
 
-## Gemma 4 E2B architecture work\n\nA dedicated Gemma 4 E2B architecture check is included in CI. A tested C++ architecture profile now captures Gemma 4 E2B's hybrid local/global attention schedule, partial global RoPE, shared-KV layer map, double-wide GeGLU dimensions, Q/K normalization, residual/skip scaling, and final logit softcap. This is a kernel/profile foundation only. The active loader does not yet import Gemma 4 checkpoints: tokenizer v4, PLE tables, checkpoint tensor mapping, and a converter remain required.\n\n## Android application foundation
+## Gemma 4 E2B architecture work
+
+A dedicated Gemma 4 E2B architecture check is included in CI. A tested C++ architecture profile now captures Gemma 4 E2B's hybrid local/global attention schedule, partial global RoPE, shared-KV layer map, double-wide GeGLU dimensions, Q/K normalization, residual/skip scaling, and final logit softcap. This is a kernel/profile foundation only. The active loader does not yet import Gemma 4 checkpoints: tokenizer v4, PLE tables, checkpoint tensor mapping, and a converter remain required.
+
+## Android application foundation
 
 - Kotlin activity, chat history, and model selection UI.
 - SQLite conversation persistence.
