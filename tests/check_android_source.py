@@ -80,6 +80,11 @@ checks = {
         "openReadOnly" in engine_core and "MAP_PRIVATE" in engine_core
         and "const uint8_t *mapped" in engine_core
     ),
+    "CPU matrix-vector work can use persistent row workers": (
+        "parallelFor(rows,calculate)" in engine_core
+        and "CpuPool" in engine_core
+        and (ROOT / "app/src/main/cpp/cpu_pool.hpp").is_file()
+    ),
     "Q4_K low-bit tensor kernels are built and tested": (
         "quant_kernels.cpp" in cmake and "q4kDot" in engine_core
         and "tests/quantization_check.cpp" in read("tests/run-native-checks.sh")
