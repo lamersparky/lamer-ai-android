@@ -2,6 +2,7 @@
 #include "quant_kernels.hpp"
 #include "cpu_pool.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -204,25 +205,54 @@ struct Q8Scratch {
     }
 };
 bool isKQuant(const Tensor& w) { return w.type==2||w.type==3; }
-void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y,
-        CpuPool*pool=nullptr,const Q8Scratch*prepared=nullptr){
-    const size_t rows=size_t(w.dims[0]),cols=size_t(w.dims[1]);y.assign(rows,0.0f);
-    const size_t q4RowBytes=w.type==2?quant::q4kByteCount(cols):0;
-    const size_t q6RowBytes=w.type==3?quant::q6kByteCount(cols):0;
+void mvBatch(const Tensor*const* weights,std::vector<float>*const* outputs,
+             size_t count,const std::vector<float>&x,CpuPool*pool=nullptr,
+             const Q8Scratch*prepared=nullptr){
+    if(!weights||!outputs||!count||count>3)
+        throw std::invalid_argument("Invalid batched matrix-vector projection list.");
+    std::array<size_t,4> offsets{};
+    std::array<size_t,3> q4RowBytes{},q6RowBytes{};
+    bool needsQ8=false;
+    for(size_t i=0;i<count;++i) {
+        if(!weights[i]||!outputs[i]||weights[i]->dims.size()!=2||
+           size_t(weights[i]->dims[1])!=x.size())
+            throw std::invalid_argument("Batched projection input width mismatch.");
+        const Tensor& w=*weights[i];
+        const size_t rows=size_t(w.dims[0]),cols=size_t(w.dims[1]);
+        if(rows>SIZE_MAX-offsets[i])
+            throw std::invalid_argument("Batched projection row count overflow.");
+        offsets[i+1]=offsets[i]+rows;
+        outputs[i]->assign(rows,0.0f);
+        if(w.type==2)q4RowBytes[i]=quant::q4kByteCount(cols);
+        if(w.type==3)q6RowBytes[i]=quant::q6kByteCount(cols);
+        needsQ8=needsQ8||isKQuant(w);
+    }
     Q8Scratch local;
     const Q8Scratch* q8=prepared;
-    if(isKQuant(w)) {
-        if(!q8) { local.prepare(x); q8=&local; }
-        if(q8->valueCount!=cols)
+    if(needsQ8) {
+        if(!q8){local.prepare(x);q8=&local;}
+        if(q8->valueCount!=x.size())
             throw std::invalid_argument("Prepared Q8_K activation has the wrong width.");
     }
-    const auto calculate=[&](size_t r){
-        if(w.type==0)y[r]=dotF32Weights(w.raw()+r*cols*4,x.data(),cols);
-        else if(w.type==2)y[r]=quant::q4kDotQ8K(w.raw()+r*q4RowBytes,q8->values.data(),q8->scales.data(),q8->sums.data(),cols);
-        else if(w.type==3)y[r]=quant::q6kDotQ8K(w.raw()+r*q6RowBytes,q8->values.data(),q8->scales.data(),q8->sums.data(),cols);
-        else y[r]=dotF16Weights(w.raw()+r*cols*2,x.data(),cols);
+    const auto calculate=[&](size_t flatRow){
+        size_t job=0;
+        while(job+1<count&&flatRow>=offsets[job+1])++job;
+        const Tensor& w=*weights[job];
+        std::vector<float>& y=*outputs[job];
+        const size_t row=flatRow-offsets[job],cols=size_t(w.dims[1]);
+        if(w.type==0)y[row]=dotF32Weights(w.raw()+row*cols*4,x.data(),cols);
+        else if(w.type==2)y[row]=quant::q4kDotQ8K(w.raw()+row*q4RowBytes[job],q8->values.data(),q8->scales.data(),q8->sums.data(),cols);
+        else if(w.type==3)y[row]=quant::q6kDotQ8K(w.raw()+row*q6RowBytes[job],q8->values.data(),q8->scales.data(),q8->sums.data(),cols);
+        else y[row]=dotF16Weights(w.raw()+row*cols*2,x.data(),cols);
     };
-    if(pool)pool->parallelFor(rows,calculate);else for(size_t r=0;r<rows;++r)calculate(r);
+    if(pool)pool->parallelFor(offsets[count],calculate);
+    else for(size_t row=0;row<offsets[count];++row)calculate(row);
+}
+void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y,
+        CpuPool*pool=nullptr,const Q8Scratch*prepared=nullptr){
+    const Tensor* weights[]={&w};
+    std::vector<float>* outputs[]={&y};
+    mvBatch(weights,outputs,1,x,pool,prepared);
 }
 void add(std::vector<float>&a,const std::vector<float>&b){for(size_t i=0;i<a.size();++i)a[i]+=b[i];}
 void makeRopeAngles(uint32_t d,uint32_t pos,float theta,std::vector<float>&cosine,std::vector<float>&sine){
@@ -348,9 +378,9 @@ struct InferenceEngine::Impl {
             norm(x,*w.attnNorm,eps,n);
             const bool qkvQuant=isKQuant(*w.q)||isKQuant(*w.k)||isKQuant(*w.v);
             if(qkvQuant)q8.prepare(n);
-            mv(*w.q,n,q,cpuPool.get(),isKQuant(*w.q)?&q8:nullptr);
-            mv(*w.k,n,k,cpuPool.get(),isKQuant(*w.k)?&q8:nullptr);
-            mv(*w.v,n,v,cpuPool.get(),isKQuant(*w.v)?&q8:nullptr);
+            const Tensor* qkvWeights[]={w.q,w.k,w.v};
+            std::vector<float>* qkvOutputs[]={&q,&k,&v};
+            mvBatch(qkvWeights,qkvOutputs,3,n,cpuPool.get(),qkvQuant?&q8:nullptr);
             rope(q,heads,headDim,cosine,sine);rope(k,kvHeads,headDim,cosine,sine);
             const uint64_t base=uint64_t(l)*context*kvHeads*headDim;
             const uint64_t at=base+uint64_t(pos)*kvHeads*headDim;
@@ -394,8 +424,9 @@ struct InferenceEngine::Impl {
             add(x,proj);norm(x,*w.ffnNorm,eps,n);
             const bool ffnQuant=isKQuant(*w.ffnGate)||isKQuant(*w.ffnUp);
             if(ffnQuant)q8.prepare(n);
-            mv(*w.ffnGate,n,gate,cpuPool.get(),isKQuant(*w.ffnGate)?&q8:nullptr);
-            mv(*w.ffnUp,n,up,cpuPool.get(),isKQuant(*w.ffnUp)?&q8:nullptr);
+            const Tensor* ffnWeights[]={w.ffnGate,w.ffnUp};
+            std::vector<float>* ffnOutputs[]={&gate,&up};
+            mvBatch(ffnWeights,ffnOutputs,2,n,cpuPool.get(),ffnQuant?&q8:nullptr);
             for(size_t j=0;j<gate.size();++j){const float z=gate[j];gate[j]=(z/(1.0f+std::exp(-z)))*up[j];}
             if(isKQuant(*w.ffnDown))q8.prepare(gate);
             mv(*w.ffnDown,gate,proj,cpuPool.get(),isKQuant(*w.ffnDown)?&q8:nullptr);add(x,proj);
