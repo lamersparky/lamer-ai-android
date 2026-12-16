@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace lamer::quant {
 // GGML-compatible Q4_K super-blocks: 256 values in 144 bytes.
@@ -14,4 +15,12 @@ float q4kDot(const uint8_t* blocks,const float* vector,size_t valueCount);
 size_t q6kByteCount(size_t valueCount);
 float q6kValue(const uint8_t* blocks,size_t index);
 float q6kDot(const uint8_t* blocks,const float* vector,size_t valueCount);
+void quantizeQ8K(const float* input,size_t valueCount,
+                  std::vector<int8_t>& quantized,
+                  std::vector<float>& blockScales,
+                  std::vector<int16_t>& groupSums);
+float q4kDotQ8K(const uint8_t* weights,const int8_t* quantized,
+                const float* blockScales,const int16_t* groupSums,size_t valueCount);
+float q6kDotQ8K(const uint8_t* weights,const int8_t* quantized,
+                const float* blockScales,const int16_t* groupSums,size_t valueCount);
 }
