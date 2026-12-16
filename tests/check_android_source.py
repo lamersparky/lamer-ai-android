@@ -96,6 +96,11 @@ checks = {
         and "CpuPool" in engine_core
         and (ROOT / "app/src/main/cpp/cpu_pool.hpp").is_file()
     ),
+    "ARM64 SDOT has safe runtime feature dispatch": (
+        "HWCAP_ASIMDDP" in read("app/src/main/cpp/quant_kernels.cpp")
+        and "lamer_dotprod_i8" in read("app/src/main/cpp/quant_dotprod.cpp")
+        and "-march=armv8.2-a+dotprod" in cmake
+    ),
     "Q4_K and Q6_K matrix paths quantize activations once to Q8_K and use integer dots": (
         "quantizeQ8K(x.data(),cols" in engine_core
         and "q4kDotQ8K" in engine_core and "q6kDotQ8K" in engine_core
