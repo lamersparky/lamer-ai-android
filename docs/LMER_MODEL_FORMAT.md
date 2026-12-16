@@ -52,9 +52,9 @@ Each supplied message is formatted as `<|ROLE|>\nmessage\n`; the generation pref
 
 ## Prototype limits
 
-- F32, F16, and Q4_K tensors. Q4_K uses 256-value / 144-byte super-blocks with per-32-value 6-bit scale/minimum metadata. F16 and Q4_K weights are consumed without expanding the whole tensor to F32.
+- F32, F16, Q4_K, and Q6_K tensors. Q4_K uses 256-value / 144-byte super-blocks; Q6_K uses 256-value / 210-byte blocks. K-quant weights are consumed directly from their packed representation rather than expanded into a full F32 copy.
 - Read-only `mmap` weight access. The model package is mapped into the process address space and tensor payloads are referenced by file offset; pages are faulted in by the operating system as needed rather than copied into a second full-model heap allocation.
-- CPU kernels only. F32 and F16 matrix-vector products use ARM64 NEON with portable fallbacks; output rows are distributed across a persistent pool of up to four CPU workers; F16 conversion handles special IEEE-754 values; Q4_K/Q6_K activations are quantized once to Q8_K per matrix operation and accumulated with int8 dot products (ARM64 NEON with scalar fallback; dot-product-capable ARM64 CPUs use runtime-dispatched SDOT); weights retain the source K-quant scales/minima. No GPU, NNAPI, Vulkan, or delegate acceleration yet.
+- CPU kernels only. F32 and F16 matrix-vector products use ARM64 NEON with portable fallbacks; output rows are distributed across a persistent pool of up to four CPU workers; F16 conversion handles special IEEE-754 values; Q4_K/Q6_K activations are quantized once to Q8_K per matrix operation and accumulated with int8 dot products. ARM64 uses NEON with runtime-dispatched SDOT where available; x86-64 uses runtime-dispatched AVX2 when the CPU and OS support YMM state; other CPUs use the scalar fallback. Weights retain their source K-quant scales/minima. No GPU, NNAPI, Vulkan, or delegate acceleration yet.
 - F32 KV cache limited to 512 MiB; context is capped at 32,768 and further limited by the model and cache budget.
 - Greedy sampling only. Temperature, top-k, top-p, and repetition penalty are not implemented.
 - No model converter is included yet. A converter must validate both architecture and tokenizer before writing this format. Renaming a .gguf file is not conversion.
