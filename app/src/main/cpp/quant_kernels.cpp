@@ -4,7 +4,7 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
-#if defined(__ANDROID__) && defined(__aarch64__)
+#if defined(__aarch64__) && (defined(__ANDROID__) || defined(__linux__))
 #include <sys/auxv.h>
 #endif
 #if defined(__x86_64__)
@@ -193,7 +193,7 @@ float q6kDot(const uint8_t* blocks,const float* x,size_t n) {
 }
 
 namespace {
-#if defined(__ANDROID__) && defined(__aarch64__)
+#if defined(__aarch64__) && (defined(__ANDROID__) || defined(__linux__))
 bool hasArmDotProd() {
 #ifndef HWCAP_ASIMDDP
 #define HWCAP_ASIMDDP (1UL << 20)
@@ -220,7 +220,7 @@ bool hasX86Avx2() {
 }
 #endif
 int32_t dotI8(const int8_t* a,const int8_t* b,size_t n) {
-#if defined(__ANDROID__) && defined(__aarch64__)
+#if defined(__aarch64__) && (defined(__ANDROID__) || defined(__linux__))
  if(hasArmDotProd())return lamer_dotprod_i8(a,b,n);
 #endif
 #if defined(__x86_64__)
@@ -245,7 +245,7 @@ int32_t dotI8(const int8_t* a,const int8_t* b,size_t n) {
 #endif
 }
 bool hasPackedQuantKernels() {
-#if defined(__ANDROID__) && defined(__aarch64__)
+#if defined(__aarch64__) && (defined(__ANDROID__) || defined(__linux__))
  return hasArmDotProd();
 #elif defined(__x86_64__)
  return hasX86Avx2();
