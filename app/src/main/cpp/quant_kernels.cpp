@@ -19,7 +19,7 @@ extern "C" int32_t lamer_dotprod_i8(const int8_t*,const int8_t*,size_t);
 extern "C" int32_t lamer_dot_q4_group(const uint8_t*,const int8_t*,bool);
 extern "C" int32_t lamer_dot_q6_subgroup(const uint8_t*,const uint8_t*,unsigned,unsigned,const int8_t*);
 extern "C" void lamer_dot_q4_block(const uint8_t*,const int8_t*,int32_t*);
-extern "C" void lamer_dot_q4_block4(const uint8_t* const*,const int8_t*,int32_t*);
+extern "C" void lamer_dot_q4_block4(const uint8_t* const*,const int8_t*,size_t,int32_t*);
 extern "C" void lamer_dot_q6_block(const uint8_t*,const int8_t*,const int16_t*,int32_t*);
 namespace {
 float halfToFloat(const uint8_t* p) {
@@ -379,7 +379,7 @@ void q4kDotQ8K4(const uint8_t* const* rowWeights,size_t rowCount,
    blockRows[row]=rowWeights[row]+block*Q4K_BLOCK_BYTES;
    packedRows[row]=blockRows[row]+16U;
   }
-  lamer_dot_q4_block4(packedRows,activations,dots);
+  lamer_dot_q4_block4(packedRows,activations,rowCount,dots);
   for(size_t row=0;row<rowCount;++row) {
    const uint8_t* b=blockRows[row];
    const float d=halfToFloat(b),dmin=halfToFloat(b+2U);
