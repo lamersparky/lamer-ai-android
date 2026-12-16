@@ -41,7 +41,9 @@ void validate(const uint8_t* p,size_t n) {
 }
 size_t q4kByteCount(size_t n) {
  if(!n||n%Q4K_BLOCK_VALUES)throw std::invalid_argument("Q4_K tensor length must be divisible by 256");
- return (n/Q4K_BLOCK_VALUES)*Q4K_BLOCK_BYTES;
+ const size_t blocks=n/Q4K_BLOCK_VALUES;
+ if(blocks>SIZE_MAX/Q4K_BLOCK_BYTES)throw std::invalid_argument("Q4_K tensor byte count overflows size_t");
+ return blocks*Q4K_BLOCK_BYTES;
 }
 float q4kValue(const uint8_t* blocks,size_t index) {
  if(!blocks)throw std::invalid_argument("Q4_K block pointer is null");
@@ -101,7 +103,9 @@ float q4kDot(const uint8_t* blocks,const float* x,size_t n) {
 }
 size_t q6kByteCount(size_t n) {
  if(!n||n%Q4K_BLOCK_VALUES)throw std::invalid_argument("Q6_K tensor length must be divisible by 256");
- return (n/Q4K_BLOCK_VALUES)*Q6K_BLOCK_BYTES;
+ const size_t blocks=n/Q4K_BLOCK_VALUES;
+ if(blocks>SIZE_MAX/Q6K_BLOCK_BYTES)throw std::invalid_argument("Q6_K tensor byte count overflows size_t");
+ return blocks*Q6K_BLOCK_BYTES;
 }
 float q6kValue(const uint8_t* blocks,size_t index) {
  if(!blocks)throw std::invalid_argument("Q6_K block pointer is null");
