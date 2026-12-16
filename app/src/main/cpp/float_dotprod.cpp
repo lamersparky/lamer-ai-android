@@ -12,12 +12,13 @@ static bool detectX86Features(bool wantF16c) {
     if(!__get_cpuid(1,&eax,&ebx,&ecx,&edx))return false;
     const uint32_t required=(1U<<27)|(1U<<28)|(1U<<12);
     if((ecx&required)!=required)return false;
+    const uint32_t leaf1Ecx=ecx;
     uint32_t xcr0=0,xcr1=0;
     __asm__ volatile(".byte 0x0f,0x01,0xd0":"=a"(xcr0),"=d"(xcr1):"c"(0));
     (void)xcr1;
     if((xcr0&0x6U)!=0x6U)return false;
     if(!__get_cpuid_count(7,0,&eax,&ebx,&ecx,&edx)||(ebx&(1U<<5))==0)return false;
-    return !wantF16c || ((ecx&(1U<<29))!=0);
+    return !wantF16c || ((leaf1Ecx&(1U<<29))!=0);
 }
 extern "C" bool lamer_cpu_has_avx2_fma() {
     static const bool available=detectX86Features(false);
