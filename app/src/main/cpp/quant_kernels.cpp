@@ -1,4 +1,5 @@
 #include "quant_kernels.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -208,7 +209,11 @@ void quantizeQ8K(const float* input,size_t n,std::vector<int8_t>& q8,
  q8.resize(n);scales.resize(blocks);sums.assign(blocks*8U,0);
  for(size_t b=0;b<blocks;++b) {
   float maxAbs=0;
-  for(size_t i=0;i<Q4K_BLOCK_VALUES;++i)maxAbs=std::max(maxAbs,std::fabs(input[b*Q4K_BLOCK_VALUES+i]));
+  for(size_t i=0;i<Q4K_BLOCK_VALUES;++i) {
+   const float value=input[b*Q4K_BLOCK_VALUES+i];
+   if(!std::isfinite(value))throw std::invalid_argument("Q8_K input contains a non-finite value");
+   maxAbs=std::max(maxAbs,std::fabs(value));
+  }
   const float d=maxAbs>0?maxAbs/127.0f:0.0f;scales[b]=d;
   for(size_t i=0;i<Q4K_BLOCK_VALUES;++i) {
    const float value=input[b*Q4K_BLOCK_VALUES+i];
@@ -249,21 +254,22 @@ float q6kDotQ8K(const uint8_t* weights,const int8_t* q8,const float* blockScales
    const uint8_t* qh=b+128U+halfBlock*32U;
    const int8_t* scales=reinterpret_cast<const int8_t*>(b+192U)+halfBlock*8U;
    for(unsigned segment=0;segment<4;++segment) {
-    int8_t qValues[32];
     const uint8_t* low=ql+((segment&1U)?32U:0U);
     const unsigned lowShift=segment>=2U?4U:0U,highShift=segment*2U;
-    for(unsigned lane=0;lane<32;++lane) {
-     const unsigned lo=(low[lane]>>lowShift)&15U;
-     const unsigned hi=(qh[lane]>>highShift)&3U;
-     qValues[lane]=int8_t(int(lo|(hi<<4))-32);
-    }
     const unsigned group=halfBlock*4U+segment;
     const size_t offset=block*Q4K_BLOCK_VALUES+group*32U;
-    const int32_t dot=dotI8(qValues,q8+offset,32);
-    const int scale=scales[segment*2U];
-    const int32_t sumQ=groupSums[block*8U+group];
-    (void)sumQ;
-    result=std::fma(d*d8*float(scale),float(dot),result);
+    for(unsigned subgroup=0;subgroup<2;++subgroup) {
+     int8_t qValues[16];
+     for(unsigned lane=0;lane<16;++lane) {
+      const unsigned index=subgroup*16U+lane;
+      const unsigned lo=(low[index]>>lowShift)&15U;
+      const unsigned hi=(qh[index]>>highShift)&3U;
+      qValues[lane]=int8_t(int(lo|(hi<<4))-32);
+     }
+     const int32_t dot=dotI8(qValues,q8+offset+subgroup*16U,16);
+     const int scale=scales[segment*2U+subgroup];
+     result=std::fma(d*d8*float(scale),float(dot),result);
+    }
    }
   }
  }
