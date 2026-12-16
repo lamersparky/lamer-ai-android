@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   android-debug:
-    name: Build Android APK (ARM64 and additional configured ABIs)
+    name: Build Android APK (ARM64 and configured ABIs)
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -34,14 +34,29 @@ jobs:
           gradle-version: '9.3.1'
           cache-provider: basic
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android build components
+      # GitHub's Ubuntu image already contains Android command-line tools.
+      # Avoid android-actions/setup-android here: its current setup action
+      # still requests the removed SDK package named "tools".
+      - name: Configure Android SDK
         shell: bash
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager \
+          SDK_ROOT="/usr/local/lib/android/sdk"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/16.0/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            echo "Android sdkmanager not found at $SDKMANAGER" >&2
+            find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f -print || true
+            exit 1
+          fi
+          {
+            echo "ANDROID_HOME=$SDK_ROOT"
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+          } >> "$GITHUB_ENV"
+          {
+            echo "$SDK_ROOT/platform-tools"
+            echo "$SDK_ROOT/cmdline-tools/16.0/bin"
+          } >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0" \
@@ -51,7 +66,7 @@ jobs:
       - name: Check Android source contracts
         run: python3 tests/check_android_source.py
 
-      - name: Compile native JNI fallback with host compiler
+      - name: Compile native engine and synthetic model smoke test
         run: bash tests/run-native-checks.sh
 
       - name: Assemble debug APK
