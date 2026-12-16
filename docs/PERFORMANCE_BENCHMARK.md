@@ -27,6 +27,7 @@ The 10× target is demonstrated only when the ratio is at least 10.0 on the same
 - Runtime-dispatched x86 AVX2/FMA dot products and vectorized attention value accumulation, with the existing ARM64 NEON path retained.
 - Reusable Q8_K activation scratch. Q/K/V projections share one quantization of their common normalized input; feed-forward gate/up projections do the same.
 - Q4_K/Q6_K packed weights are unpacked directly inside ARM64 SDOT or x86-64 AVX2 integer-dot kernels, avoiding per-row scalar dequantization buffers; scalar fallbacks remain available.
+- Q8_K activation sums are cached at 16-value granularity, so Q6_K signed-offset correction reuses precomputed sums instead of summing each subgroup for every output row.
 - Persistent CPU workers for large matrix-vector output rows.
 - RMSNorm reduction reuses the optimized F32 dot kernel rather than a double-precision scalar accumulation.
 - Layer tensor pointers bound once when a model loads.
