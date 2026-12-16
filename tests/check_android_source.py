@@ -138,6 +138,12 @@ checks = {
         and "vdotq_s32" in read("app/src/main/cpp/quant_dotprod.cpp")
         and "tests/quantization_check.cpp" in read("tests/run-native-checks.sh")
     ),
+    "Q8_K precomputes 16-value sums for Q4/Q6 corrections": (
+        "sums.assign(blocks*16U,0)" in read("app/src/main/cpp/quant_kernels.cpp")
+        and "groupSums[block*16U+group*2U" in read("app/src/main/cpp/quant_kernels.cpp")
+        and "groupSums[block*16U+group*2U+subgroup]" in read("app/src/main/cpp/quant_kernels.cpp")
+        and "Q8_K precomputes 16-value activation sums" in read("tests/quantization_check.cpp")
+    ),
     "Decoder reuses scratch vectors across token steps": (
         "struct Workspace" in engine_core and "workspace.x" in engine_core
         and "workspace.scores" in engine_core and "workspace.q8" in engine_core
