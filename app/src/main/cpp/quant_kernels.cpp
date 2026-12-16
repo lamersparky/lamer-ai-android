@@ -132,7 +132,8 @@ float q6kDot(const uint8_t* blocks,const float* x,size_t n) {
      const uint8_t* highBytes=qh+sub*16U;
      const uint8x16_t raw=vld1q_u8(lowBytes);
      const uint8x16_t low=nibbleShift?vshrq_n_u8(raw,4):vandq_u8(raw,vdupq_n_u8(15));
-     const uint8x16_t highBits=vandq_u8(vshrq_n_u8(vld1q_u8(highBytes),highShift),vdupq_n_u8(3));
+     const uint8x16_t shiftedHigh=vshlq_u8(vld1q_u8(highBytes),vdupq_n_s8(-static_cast<int8_t>(highShift)));
+     const uint8x16_t highBits=vandq_u8(shiftedHigh,vdupq_n_u8(3));
      const uint8x16_t sixBits=vorrq_u8(low,vshlq_n_u8(highBits,4));
      const uint16x8_t lo16=vmovl_u8(vget_low_u8(sixBits));
      const uint16x8_t hi16=vmovl_u8(vget_high_u8(sixBits));
