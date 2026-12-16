@@ -152,7 +152,8 @@ checks = {
         and "groupSums[block*16U+group*2U" in read("app/src/main/cpp/quant_kernels.cpp")
         and "sums[slot]" in read("app/src/main/cpp/quant_dotprod.cpp")
         and "groupSums+block*16U" in read("app/src/main/cpp/quant_kernels.cpp")
-        and "Q8_K precomputes 16-value activation sums" in read("tests/quantization_check.cpp")
+        and "check(q8Sums.size()==16" in read("tests/quantization_check.cpp")
+        and "Q8_K 16-value activation sum accuracy" in read("tests/quantization_check.cpp")
     ),
     "Decoder reuses scratch vectors across token steps": (
         "struct Workspace" in engine_core and "workspace.x" in engine_core
