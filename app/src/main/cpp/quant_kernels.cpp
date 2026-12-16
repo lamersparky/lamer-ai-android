@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #if defined(__ANDROID__) && defined(__aarch64__)
 #include <sys/auxv.h>
@@ -264,19 +265,67 @@ void quantizeQ8K(const float* input,size_t n,std::vector<int8_t>& q8,
  const size_t blocks=n/Q4K_BLOCK_VALUES;
  q8.resize(n);scales.resize(blocks);sums.assign(blocks*16U,0);
  for(size_t b=0;b<blocks;++b) {
+  const float* source=input+b*Q4K_BLOCK_VALUES;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+  // Q8_K is exactly sixteen 16-value correction groups. Scan four vectors
+  // at a time, checking finiteness and reducing max-abs without scalar lanes.
+  float32x4_t max0=vdupq_n_f32(0),max1=vdupq_n_f32(0);
+  float32x4_t max2=vdupq_n_f32(0),max3=vdupq_n_f32(0);
+  uint32x4_t invalid=vdupq_n_u32(0);
+  const float32x4_t largest=vdupq_n_f32(std::numeric_limits<float>::max());
+  for(size_t i=0;i<Q4K_BLOCK_VALUES;i+=16) {
+   const float32x4_t v0=vld1q_f32(source+i);
+   const float32x4_t v1=vld1q_f32(source+i+4);
+   const float32x4_t v2=vld1q_f32(source+i+8);
+   const float32x4_t v3=vld1q_f32(source+i+12);
+   const float32x4_t a0=vabsq_f32(v0),a1=vabsq_f32(v1);
+   const float32x4_t a2=vabsq_f32(v2),a3=vabsq_f32(v3);
+   max0=vmaxq_f32(max0,a0);max1=vmaxq_f32(max1,a1);
+   max2=vmaxq_f32(max2,a2);max3=vmaxq_f32(max3,a3);
+   invalid=vorrq_u32(invalid,vmvnq_u32(vcleq_f32(a0,largest)));
+   invalid=vorrq_u32(invalid,vmvnq_u32(vcleq_f32(a1,largest)));
+   invalid=vorrq_u32(invalid,vmvnq_u32(vcleq_f32(a2,largest)));
+   invalid=vorrq_u32(invalid,vmvnq_u32(vcleq_f32(a3,largest)));
+  }
+  if(vmaxvq_u32(invalid)!=0)
+   throw std::invalid_argument("Q8_K input contains a non-finite value");
+  const float maxAbs=vmaxvq_f32(vmaxq_f32(vmaxq_f32(max0,max1),vmaxq_f32(max2,max3)));
+  const float d=maxAbs>0?maxAbs/127.0f:0.0f;
+  scales[b]=d;
+  int8_t* destination=q8.data()+b*Q4K_BLOCK_VALUES;
+  if(d==0.0f) {
+   std::memset(destination,0,Q4K_BLOCK_VALUES);
+   continue;
+  }
+  const float inverse=1.0f/d;
+  const int32x4_t lower=vdupq_n_s32(-127),upper=vdupq_n_s32(127);
+  for(size_t group=0;group<16;++group) {
+   const size_t i=group*16U;
+   const int32x4_t q0=vminq_s32(upper,vmaxq_s32(lower,vcvtaq_s32_f32(vmulq_n_f32(vld1q_f32(source+i),inverse))));
+   const int32x4_t q1=vminq_s32(upper,vmaxq_s32(lower,vcvtaq_s32_f32(vmulq_n_f32(vld1q_f32(source+i+4),inverse))));
+   const int32x4_t q2=vminq_s32(upper,vmaxq_s32(lower,vcvtaq_s32_f32(vmulq_n_f32(vld1q_f32(source+i+8),inverse))));
+   const int32x4_t q3=vminq_s32(upper,vmaxq_s32(lower,vcvtaq_s32_f32(vmulq_n_f32(vld1q_f32(source+i+12),inverse))));
+   const int16x8_t lo=vcombine_s16(vqmovn_s32(q0),vqmovn_s32(q1));
+   const int16x8_t hi=vcombine_s16(vqmovn_s32(q2),vqmovn_s32(q3));
+   const int8x16_t packed=vcombine_s8(vqmovn_s16(lo),vqmovn_s16(hi));
+   vst1q_s8(destination+i,packed);
+   sums[b*16U+group]=vaddlvq_s8(packed);
+  }
+#else
   float maxAbs=0;
   for(size_t i=0;i<Q4K_BLOCK_VALUES;++i) {
-   const float value=input[b*Q4K_BLOCK_VALUES+i];
+   const float value=source[i];
    if(!std::isfinite(value))throw std::invalid_argument("Q8_K input contains a non-finite value");
    maxAbs=std::max(maxAbs,std::fabs(value));
   }
   const float d=maxAbs>0?maxAbs/127.0f:0.0f;scales[b]=d;
   for(size_t i=0;i<Q4K_BLOCK_VALUES;++i) {
-   const float value=input[b*Q4K_BLOCK_VALUES+i];
+   const float value=source[i];
    const int q=d>0?std::max(-127,std::min(127,int(std::round(value/d)))):0;
    q8[b*Q4K_BLOCK_VALUES+i]=int8_t(q);
    sums[b*16U+i/16U]=int16_t(int(sums[b*16U+i/16U])+q);
   }
+#endif
  }
 }
 float q4kDotQ8K(const uint8_t* weights,const int8_t* q8,const float* blockScales,const int16_t* groupSums,size_t n) {
