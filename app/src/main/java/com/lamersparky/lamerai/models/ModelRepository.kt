@@ -10,7 +10,7 @@ class ModelRepository(private val context: Context) {
 
     fun selectedModel(): File? = preferences.getString("selected_model", null)?.let { File(directory, it) }?.takeIf { it.isFile }
     fun selectModel(file: File) {
-        require(file.canonicalFile.parentFile == directory.canonicalFile && file.extension.equals("gguf", true))
+        require(file.canonicalFile.parentFile == directory.canonicalFile && file.extension.equals("lmodel", true))
         preferences.edit().putString("selected_model", file.name).apply()
     }
     fun contextTokens(): Int = preferences.getInt("context_tokens", 8192).takeIf { it in CONTEXT_PRESETS } ?: 8192
@@ -18,14 +18,14 @@ class ModelRepository(private val context: Context) {
         require(tokens in CONTEXT_PRESETS)
         preferences.edit().putInt("context_tokens", tokens).apply()
     }
-    companion object { val CONTEXT_PRESETS = setOf(8192, 32768, 65536, 98304, 140282) }
+    companion object { val CONTEXT_PRESETS = setOf(2048, 4096, 8192, 16384, 32768) }
 
     /** Copies a selected document into private app storage; SAF URIs are not filesystem paths. */
     fun import(uri: Uri, displayName: String, onProgress: (Long) -> Unit = {}): File {
-        require(displayName.endsWith(".gguf", ignoreCase = true)) { "Choose a .gguf model file." }
+        require(displayName.endsWith(".lmodel", ignoreCase = true)) { "Choose a .lmodel LAMER model package." }
         val safeName = displayName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val stem = safeName.removeSuffix(".${safeName.substringAfterLast('.', "gguf")}")
-        val extension = safeName.substringAfterLast('.', "gguf")
+        val stem = safeName.removeSuffix(".${safeName.substringAfterLast('.', "lmodel")}")
+        val extension = safeName.substringAfterLast('.', "lmodel")
         var target = File(directory, safeName)
         var duplicate = 2
         while (target.exists()) target = File(directory, "$stem-$duplicate.$extension").also { duplicate++ }
@@ -57,6 +57,6 @@ class ModelRepository(private val context: Context) {
         }
     }
 
-    fun list(): List<File> = directory.listFiles()?.filter { it.isFile && it.extension.equals("gguf", true) }?.sortedBy { it.name.lowercase() } ?: emptyList()
+    fun list(): List<File> = directory.listFiles()?.filter { it.isFile && it.extension.equals("lmodel", true) }?.sortedBy { it.name.lowercase() } ?: emptyList()
     fun delete(file: File) { require(file.canonicalFile.parentFile == directory.canonicalFile); check(file.delete()) }
 }
