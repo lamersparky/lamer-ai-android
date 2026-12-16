@@ -29,7 +29,6 @@
 #endif
 #if defined(__x86_64__)
 struct X86FloatFeatures { bool avx2Fma=false; bool f16c=false; };
-const X86FloatFeatures& x86FloatFeatures();
 extern "C" float lamer_dot_f32_avx2(const float*,const float*,size_t);
 extern "C" float lamer_dot_f16_avx2(const uint8_t*,const float*,size_t);
 extern "C" void lamer_axpy_f32_avx2(float*,const float*,float,size_t);
@@ -95,6 +94,9 @@ void norm(const std::vector<float>&x,const Tensor&w,float eps,std::vector<float>
         for(size_t i=0;i<x.size();++i)y[i]=(x[i]*scale)*w.get(i);
     }
 }
+#if defined(__x86_64__)
+const X86FloatFeatures& x86FloatFeatures();
+#endif
 float dotFloat(const float *a,const float *b,size_t n){
 #if defined(__x86_64__)
     if(x86FloatFeatures().avx2Fma)return lamer_dot_f32_avx2(a,b,n);
