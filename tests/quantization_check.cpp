@@ -6,10 +6,14 @@
 #include <stdexcept>
 #include <vector>
 using namespace lamer::quant;
+extern "C" int32_t lamer_dotprod_i8(const int8_t*,const int8_t*,size_t);
 static void check(bool v,const char* m){if(!v)throw std::runtime_error(m);}
 static void putHalf(uint8_t* p,uint16_t v){std::memcpy(p,&v,2);}
 int main(){try{
  std::vector<uint8_t> block(Q4K_BLOCK_BYTES,0);
+ std::vector<int8_t> dotA(32),dotB(32);int32_t dotExpected=0;
+ for(size_t i=0;i<dotA.size();++i){dotA[i]=int8_t(int(i%13)-6);dotB[i]=int8_t(int(i%9)-4);dotExpected+=int32_t(dotA[i])*int32_t(dotB[i]);}
+ check(lamer_dotprod_i8(dotA.data(),dotB.data(),dotA.size())==dotExpected,"ARM SDOT/scalar dot dispatch");
  putHalf(block.data(),0x3c00); // d = 1
  putHalf(block.data()+2,0x3c00); // dmin = 1
  // Exercise both low six-bit scales and packed high scale/minimum bits.
