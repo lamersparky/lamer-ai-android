@@ -16,6 +16,7 @@ public:
     void unloadModel();
     bool isModelLoaded() const;
     std::string backendStatus() const;
+    std::string lastPerformance() const;
     void cancel();
     bool generate(const std::vector<std::string> &, const std::vector<std::string> &,
                   const TokenCallback &, std::string &);
