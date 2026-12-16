@@ -247,13 +247,12 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
+        val intentData = data ?: return
         if (requestCode == 100) {
-            val uris = buildList {
-                data?.clipData?.let { clip ->
-                    for (index in 0 until clip.itemCount) add(clip.getItemAt(index).uri)
-                } ?: add(uri)
-            }
+            val uris = intentData.clipData?.let { clip ->
+                (0 until clip.itemCount).map { index -> clip.getItemAt(index).uri }
+            } ?: listOfNotNull(intentData.data)
+            if (uris.isEmpty()) return
             status.text = "Importing ${uris.size} model file(s)…"
             io.execute {
                 runCatching {
@@ -276,6 +275,7 @@ class MainActivity : Activity() {
                 }
             }
         } else if (requestCode == 101) {
+            val uri = intentData.data ?: return
             runCatching { AttachmentReader.readText(contentResolver, uri) }.onSuccess { attachmentText = it; Toast.makeText(this, "Text attachment ready", Toast.LENGTH_SHORT).show() }.onFailure { Toast.makeText(this, it.message, Toast.LENGTH_LONG).show() }
         }
     }
