@@ -9,6 +9,7 @@
 #include <limits>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 
@@ -263,6 +264,7 @@ bool GgufEngine::generate(const std::vector<std::string> &roles,
                           const TokenCallback &callback,
                           std::atomic<bool> &cancelled,
                           std::string &error) {
+    cancelled.store(false, std::memory_order_relaxed);
     if (!isModelLoaded()) {
         error = "No GGUF model is loaded.";
         return false;
@@ -335,6 +337,7 @@ bool GgufEngine::generate(const std::vector<std::string> &roles,
             256U, impl_->contextTokens - uint32_t(tokens.size()));
         uint32_t position = uint32_t(tokens.size());
         std::string pending;
+        std::vector<char> pieceBuffer(16384);
         const auto decodeStart = std::chrono::steady_clock::now();
 
         for (uint32_t step = 0; step < generationLimit; ++step) {
@@ -345,7 +348,6 @@ bool GgufEngine::generate(const std::vector<std::string> &roles,
             const llama_token token = llama_sampler_sample(impl_->sampler, impl_->context, -1);
             if (llama_vocab_is_eog(impl_->vocab, token)) break;
 
-            std::vector<char> pieceBuffer(16384);
             const int32_t pieceSize = llama_token_to_piece(
                 impl_->vocab, token, pieceBuffer.data(), int32_t(pieceBuffer.size()), 0, false);
             if (pieceSize < 0 || size_t(pieceSize) > pieceBuffer.size()) {
@@ -356,6 +358,7 @@ bool GgufEngine::generate(const std::vector<std::string> &roles,
                 pending.append(pieceBuffer.data(), size_t(pieceSize));
                 if (!emitUtf8Prefix(pending, callback, error)) {
                     if (!error.empty()) return false;
+                    pending.clear();
                     break;
                 }
             }
