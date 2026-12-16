@@ -35,6 +35,8 @@ int main(){
   std::string output;bool ok=engine.generate({"system","user"},{"Test","Hello"},[&](const std::string&s){output+=s;return true;},error);
   engine.unloadModel();std::remove(path.c_str());
   if(!ok||output!="OK"){std::cerr<<"FAIL generate: "<<(error.empty()?output:error)<<"\n";return 1;}
+  const std::string performance=engine.lastPerformance();
+  if(performance.find("Prefill")==std::string::npos||performance.find("Decode")==std::string::npos||performance.find("CPU threads")==std::string::npos){std::cerr<<"FAIL performance report: "<<performance<<"\n";return 1;}
   if(engine.isModelLoaded()){std::cerr<<"FAIL unload state\n";return 1;}
   std::cout<<"PASS LAMER-LM parser, tokenizer, transformer forward pass, greedy sampler, JNI callback contract, unload\n";return 0;
  }catch(const std::exception&e){std::remove(path.c_str());std::cerr<<"FAIL exception: "<<e.what()<<"\n";return 1;}
