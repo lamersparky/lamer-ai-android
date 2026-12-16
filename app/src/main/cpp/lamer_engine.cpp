@@ -146,6 +146,7 @@ std::string promptFor(const std::vector<std::string>&r,const std::vector<std::st
 struct InferenceEngine::Impl {
     uint32_t vocabN=0,hidden=0,ffn=0,layers=0,heads=0,kvHeads=0,maxCtx=0,bos=UINT32_MAX,eos=UINT32_MAX,maxNew=256,headDim=0;
     int context=0; float eps=1e-5f,theta=10000.f;
+    unsigned cpuThreads=1;
     struct PerfStats { double prefillSeconds=0,decodeSeconds=0; uint32_t promptTokens=0,generatedTokens=0; bool valid=false; } perf;
     std::vector<std::string> vocab; std::vector<Node> trie;
     ModelMap modelMap;
@@ -211,8 +212,9 @@ struct InferenceEngine::Impl {
         }
         if(!buildTrie(e)||!validate(e))return false;
         bindTensors();
-        const unsigned cores=std::thread::hardware_concurrency();
-        if(cores>1)cpuPool.reset(new CpuPool(std::min(cores,4U)-1));
+        const unsigned cores=std::max(1U,std::thread::hardware_concurrency());
+        cpuThreads=std::min(cores,4U);
+        if(cpuThreads>1)cpuPool.reset(new CpuPool(cpuThreads-1));
         uint64_t kv=uint64_t(layers)*uint64_t(ctx)*kvHeads*headDim;
         if(kv>MAX_KV/(2*sizeof(float))){e="KV cache exceeds 512 MiB. Choose a smaller context or model.";return false;}
         try{keys.assign(size_t(kv),0);values.assign(size_t(kv),0);}catch(const std::bad_alloc&){e="Not enough memory for this model's KV cache.";return false;}
@@ -276,7 +278,7 @@ struct InferenceEngine::Impl {
         std::ostringstream out;
         out<<std::fixed<<std::setprecision(1)
            <<"Prefill "<<prefill<<" tok/s ("<<perf.promptTokens<<" tokens) • "
-           <<"Decode "<<decode<<" tok/s ("<<perf.generatedTokens<<" tokens)";
+           <<"Decode "<<decode<<" tok/s ("<<perf.generatedTokens<<" tokens) • CPU threads "<<cpuThreads;
         return out.str();
     }
     bool tokenizePrompt(const std::string&p,std::vector<uint32_t>&ids,std::string&e)const{return tokenize(p,ids,e);}
