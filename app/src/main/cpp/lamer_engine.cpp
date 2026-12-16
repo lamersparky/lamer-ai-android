@@ -9,6 +9,9 @@
 #include <initializer_list>
 #include <utility>
 #include <limits>
+#include <chrono>
+#include <iomanip>
+#include <sstream>
 #include <map>
 #include <new>
 #include <unordered_map>
@@ -143,6 +146,7 @@ std::string promptFor(const std::vector<std::string>&r,const std::vector<std::st
 struct InferenceEngine::Impl {
     uint32_t vocabN=0,hidden=0,ffn=0,layers=0,heads=0,kvHeads=0,maxCtx=0,bos=UINT32_MAX,eos=UINT32_MAX,maxNew=256,headDim=0;
     int context=0; float eps=1e-5f,theta=10000.f;
+    struct PerfStats { double prefillSeconds=0,decodeSeconds=0; uint32_t promptTokens=0,generatedTokens=0; bool valid=false; } perf;
     std::vector<std::string> vocab; std::vector<Node> trie;
     ModelMap modelMap;
     std::unordered_map<std::string,Tensor> weights;
@@ -264,6 +268,17 @@ struct InferenceEngine::Impl {
         if(outputBias)for(uint32_t i=0;i<vocabN;++i)logits[i]+=outputBias->get(i);
         return true;
     }
+
+    std::string performance() const {
+        if(!perf.valid)return "No generation benchmark recorded.";
+        const double prefill=perf.prefillSeconds>0?double(perf.promptTokens)/perf.prefillSeconds:0.0;
+        const double decode=perf.decodeSeconds>0?double(perf.generatedTokens)/perf.decodeSeconds:0.0;
+        std::ostringstream out;
+        out<<std::fixed<<std::setprecision(1)
+           <<"Prefill "<<prefill<<" tok/s ("<<perf.promptTokens<<" tokens) • "
+           <<"Decode "<<decode<<" tok/s ("<<perf.generatedTokens<<" tokens)";
+        return out.str();
+    }
     bool tokenizePrompt(const std::string&p,std::vector<uint32_t>&ids,std::string&e)const{return tokenize(p,ids,e);}
 };
 InferenceEngine::InferenceEngine():impl_(new Impl()){}
@@ -275,6 +290,7 @@ bool InferenceEngine::loadModel(const std::string&p,int c,std::string&e){
 void InferenceEngine::unloadModel(){cancelled_.store(true);impl_.reset(new Impl());}
 bool InferenceEngine::isModelLoaded()const{return impl_&&!impl_->weights.empty()&&!impl_->keys.empty();}
 std::string InferenceEngine::backendStatus()const{return "LAMER Native Inference Engine v0.1 (C++17 CPU; LAMER-LM v1; no llama.cpp dependency)";}
+std::string InferenceEngine::lastPerformance()const{return impl_?impl_->performance():"No generation benchmark recorded.";}
 void InferenceEngine::cancel(){cancelled_.store(true);}
 bool InferenceEngine::generate(const std::vector<std::string>&roles,const std::vector<std::string>&contents,const TokenCallback&callback,std::string&e){
     if(!isModelLoaded()){e="No LAMER-LM model loaded. Import a .lmodel package.";return false;}
@@ -283,17 +299,27 @@ bool InferenceEngine::generate(const std::vector<std::string>&roles,const std::v
     std::vector<uint32_t>ids;if(!impl_->tokenizePrompt(promptFor(roles,contents),ids,e))return false;
     if(impl_->bos!=UINT32_MAX)ids.insert(ids.begin(),impl_->bos);
     if(ids.empty()||ids.size()+1>=size_t(impl_->context)){e="Prompt is too large for the selected context.";return false;}
+    impl_->perf=Impl::PerfStats{};
+    impl_->perf.promptTokens=uint32_t(ids.size());
     cancelled_.store(false);std::vector<float>logits;
+    const auto prefillStart=std::chrono::steady_clock::now();
     for(uint32_t i=0;i<ids.size();++i)if(!impl_->step(ids[i],i,logits,cancelled_,e))return false;
+    const auto prefillEnd=std::chrono::steady_clock::now();
+    impl_->perf.prefillSeconds=std::chrono::duration<double>(prefillEnd-prefillStart).count();
     std::string pending;uint32_t limit=std::min(impl_->maxNew,uint32_t(impl_->context)-uint32_t(ids.size()));
+    const auto decodeStart=std::chrono::steady_clock::now();
     for(uint32_t i=0;i<limit&&!cancelled_.load();++i){
         if(logits.empty()){e="No output logits.";return false;}uint32_t id=uint32_t(std::max_element(logits.begin(),logits.end())-logits.begin());
         if (id == impl_->eos) break;
+        ++impl_->perf.generatedTokens;
         pending += impl_->vocab[id];
         size_t valid=0;while(valid<pending.size()){uint8_t c=uint8_t(pending[valid]);size_t n=(c&0xE0)==0xC0?2:((c&0xF0)==0xE0?3:((c&0xF8)==0xF0?4:1));if(valid+n>pending.size())break;for(size_t j=1;j<n;++j)if((uint8_t(pending[valid+j])&0xC0)!=0x80){e="Model emitted invalid UTF-8.";return false;}valid+=n;}
         if(valid){if(!callback(pending.substr(0,valid)))return true;pending.erase(0,valid);}
         if(!impl_->step(id,uint32_t(ids.size())+i,logits,cancelled_,e))return false;
     }
+    const auto decodeEnd=std::chrono::steady_clock::now();
+    impl_->perf.decodeSeconds=std::chrono::duration<double>(decodeEnd-decodeStart).count();
+    impl_->perf.valid=true;
     if(!pending.empty()){e="Model ended inside a UTF-8 character.";return false;}if(cancelled_.load()){e="Generation cancelled.";return false;}return true;
 }
 }
