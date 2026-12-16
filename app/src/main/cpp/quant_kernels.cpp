@@ -87,4 +87,56 @@ float q4kDot(const uint8_t* blocks,const float* x,size_t n) {
  }
  return sum;
 }
+size_t q6kByteCount(size_t n) {
+ if(!n||n%Q4K_BLOCK_VALUES)throw std::invalid_argument("Q6_K tensor length must be divisible by 256");
+ return (n/Q4K_BLOCK_VALUES)*Q6K_BLOCK_BYTES;
+}
+float q6kValue(const uint8_t* blocks,size_t index) {
+ if(!blocks)throw std::invalid_argument("Q6_K block pointer is null");
+ const size_t blockIndex=index/Q4K_BLOCK_VALUES,within=index%Q4K_BLOCK_VALUES;
+ const uint8_t* b=blocks+blockIndex*Q6K_BLOCK_BYTES;
+ const unsigned halfBlock=unsigned(within/128U);
+ const unsigned segment=unsigned((within%128U)/32U);
+ const unsigned lane=unsigned(within%32U);
+ const uint8_t* ql=b+halfBlock*64U;
+ const uint8_t* qh=b+128U+halfBlock*32U;
+ const int8_t* scales=reinterpret_cast<const int8_t*>(b+192U)+halfBlock*8U;
+ const uint8_t packed=ql[(segment&1U)?lane+32U:lane];
+ const unsigned low=(packed>>(segment>=2U?4U:0U))&15U;
+ const unsigned high=(qh[lane]>>(segment*2U))&3U;
+ const int q=int(low|(high<<4))-32;
+ const int scale=scales[segment*2U+lane/16U];
+ const float d=halfToFloat(b+208U);
+ return d*float(scale)*float(q);
+}
+float q6kDot(const uint8_t* blocks,const float* x,size_t n) {
+ if(!blocks||!x||!n||n%Q4K_BLOCK_VALUES)
+  throw std::invalid_argument("Q6_K requires a vector and a non-empty multiple of 256 values");
+ float sum=0.0f;
+ for(size_t blockIndex=0;blockIndex<n/Q4K_BLOCK_VALUES;++blockIndex) {
+  const uint8_t* b=blocks+blockIndex*Q6K_BLOCK_BYTES;
+  const float d=halfToFloat(b+208U);
+  for(unsigned halfBlock=0;halfBlock<2;++halfBlock) {
+   const uint8_t* ql=b+halfBlock*64U;
+   const uint8_t* qh=b+128U+halfBlock*32U;
+   const int8_t* scales=reinterpret_cast<const int8_t*>(b+192U)+halfBlock*8U;
+   for(unsigned segment=0;segment<4;++segment) {
+    const uint8_t* packed=ql+((segment&1U)?32U:0U);
+    const unsigned shift=segment>=2U?4U:0U;
+    const unsigned highShift=segment*2U;
+    for(unsigned lane=0;lane<32;++lane) {
+     const unsigned low=(packed[lane]>>shift)&15U;
+     const unsigned high=(qh[lane]>>highShift)&3U;
+     const int q=int(low|(high<<4))-32;
+     const int scale=scales[segment*2U+lane/16U];
+     const float weight=d*float(scale)*float(q);
+     const size_t xi=blockIndex*Q4K_BLOCK_VALUES+halfBlock*128U+segment*32U+lane;
+     sum=std::fma(weight,x[xi],sum);
+    }
+   }
+  }
+ }
+ return sum;
+}
+
 }
