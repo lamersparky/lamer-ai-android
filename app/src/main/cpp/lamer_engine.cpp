@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <initializer_list>
+#include <utility>
 #include <limits>
 #include <map>
 #include <new>
