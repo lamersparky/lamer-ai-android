@@ -1,4 +1,5 @@
 #include "../app/src/main/cpp/lamer_engine.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
