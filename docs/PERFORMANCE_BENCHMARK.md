@@ -24,7 +24,7 @@ The 10× target is demonstrated only when the ratio is at least 10.0 on the same
 
 - Read-only memory-mapped model weights to avoid a second full-model heap copy.
 - ARM64 NEON F32 dot products, with a portable scalar fallback.
-- ARM64 NEON Q4_K dequantize-and-dot path, with a scalar fallback.
+- ARM64 NEON Q4_K dequantize-and-dot path, with a scalar fallback; scalar Q6_K decode/dot coverage.
 - Persistent CPU workers for large matrix-vector output rows.
 - Layer tensor pointers bound once when a model loads.
 - RoPE angles calculated once per position and reused across query/key vectors.
@@ -32,6 +32,6 @@ The 10× target is demonstrated only when the ratio is at least 10.0 on the same
 
 ## Current limitations
 
-The model format currently has F32, F16, and Q4_K. Q4_K_M mixed tensor coverage is incomplete, and there is no GGUF converter yet. The active loader is still the first dense decoder architecture, not the Gemma 4 runtime. Gemma 4 E2B's PLE path, hybrid attention, layer sharing, and architecture-specific tensor map are not integrated into the model loader.
+The model format currently has F32, F16, Q4_K, and Q6_K. Q4_K_M mixed tensor coverage is still incomplete because other GGUF tensor types and tokenizer conversion are missing; there is no GGUF converter yet. The active loader is still the first dense decoder architecture, not the Gemma 4 runtime. Gemma 4 E2B's PLE path, hybrid attention, layer sharing, and architecture-specific tensor map are not integrated into the model loader.
 
 No 10× result has been measured. Use the in-app throughput values and this protocol to collect a reproducible baseline once the same checkpoint is loadable in both engines.
