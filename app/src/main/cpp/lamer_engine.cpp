@@ -11,6 +11,11 @@
 #include <map>
 #include <new>
 #include <unordered_map>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #if defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
@@ -31,12 +36,30 @@ float half(uint16_t h) {
     else b=sign|((e+112)<<23)|(m<<13);
     float v; std::memcpy(&v,&b,4); return v;
 }
+struct ModelMap {
+    const uint8_t *base=nullptr; size_t length=0;
+    ~ModelMap(){if(base)::munmap(const_cast<uint8_t*>(base),length);}
+    bool openReadOnly(const std::string&path,uint64_t expected,std::string&error){
+        if(expected==0||expected>SIZE_MAX){error="Model is too large for this process address space.";return false;}
+        int fd=::open(path.c_str(),O_RDONLY|O_CLOEXEC);
+        if(fd<0){error="Cannot open model for memory mapping.";return false;}
+        struct stat st{};
+        if(::fstat(fd,&st)!=0||st.st_size<0||uint64_t(st.st_size)!=expected){
+            ::close(fd);error="Model size changed while opening.";return false;
+        }
+        void *p=::mmap(nullptr,size_t(expected),PROT_READ,MAP_PRIVATE,fd,0);
+        const int saved=errno;::close(fd);
+        if(p==MAP_FAILED){errno=saved;error="Cannot memory-map model weights.";return false;}
+        base=static_cast<const uint8_t*>(p);length=size_t(expected);return true;
+    }
+};
 struct Tensor {
-    uint32_t type=0; std::vector<uint64_t> dims; std::vector<uint8_t> data;
+    uint32_t type=0; std::vector<uint64_t> dims; const uint8_t *mapped=nullptr; uint64_t byteCount=0;
+    const uint8_t* raw()const{return mapped;}
     float get(uint64_t i) const {
-        if(type==0){float v;std::memcpy(&v,data.data()+i*4,4);return v;}
-        if(type==2)return quant::q4kValue(data.data(),size_t(i));
-        uint16_t h;std::memcpy(&h,data.data()+i*2,2);return half(h);
+        if(type==0){float v;std::memcpy(&v,raw()+i*4,4);return v;}
+        if(type==2)return quant::q4kValue(raw(),size_t(i));
+        uint16_t h;std::memcpy(&h,raw()+i*2,2);return half(h);
     }
 };
 struct Node { std::map<uint8_t,uint32_t> next; int32_t token=-1; };
@@ -66,13 +89,13 @@ float dotFloat(const float *a,const float *b,size_t n){
 void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y){
     const size_t rows=size_t(w.dims[0]),cols=size_t(w.dims[1]);y.assign(rows,0.0f);
     if(w.type==0){
-        const float *weights=reinterpret_cast<const float*>(w.data.data());
+        const float *weights=reinterpret_cast<const float*>(w.raw());
         for(size_t r=0;r<rows;++r)y[r]=dotFloat(weights+r*cols,x.data(),cols);
     }else if(w.type==2){
         const size_t rowBytes=quant::q4kByteCount(cols);
-        for(size_t r=0;r<rows;++r)y[r]=quant::q4kDot(w.data.data()+r*rowBytes,x.data(),cols);
+        for(size_t r=0;r<rows;++r)y[r]=quant::q4kDot(w.raw()+r*rowBytes,x.data(),cols);
     }else{
-        const uint16_t *weights=reinterpret_cast<const uint16_t*>(w.data.data());
+        const uint16_t *weights=reinterpret_cast<const uint16_t*>(w.raw());
         for(size_t r=0;r<rows;++r){
             const uint16_t *row=weights+r*cols;float sum=0;
             for(size_t c=0;c<cols;++c)sum=std::fma(half(row[c]),x[c],sum);
@@ -96,6 +119,7 @@ struct InferenceEngine::Impl {
     uint32_t vocabN=0,hidden=0,ffn=0,layers=0,heads=0,kvHeads=0,maxCtx=0,bos=UINT32_MAX,eos=UINT32_MAX,maxNew=256,headDim=0;
     int context=0; float eps=1e-5f,theta=10000.f;
     std::vector<std::string> vocab; std::vector<Node> trie;
+    ModelMap modelMap;
     std::unordered_map<std::string,Tensor> weights;
     struct LayerWeights { const Tensor *attnNorm=nullptr,*q=nullptr,*k=nullptr,*v=nullptr,*attnOut=nullptr,*ffnNorm=nullptr,*ffnGate=nullptr,*ffnUp=nullptr,*ffnDown=nullptr; };
     std::vector<LayerWeights> layerWeights;
@@ -121,6 +145,7 @@ struct InferenceEngine::Impl {
     bool load(const std::string&path,int ctx,std::string&e){
         std::ifstream f(path,std::ios::binary);if(!f){e="Cannot open .lmodel package.";return false;}
         f.seekg(0,std::ios::end);auto size=f.tellg();if(size<0||uint64_t(size)>MAX_FILE){e="Model exceeds the 12 GiB package limit.";return false;}f.seekg(0);
+        if(!modelMap.openReadOnly(path,uint64_t(size),e))return false;
         char magic[8];uint32_t version=0,count=0,tokenizer=0;
         if(!bytes(f,magic,8)||std::memcmp(magic,"LAMERLM1",8)||!u32(f,version)||version!=1){e="Expected a LAMER-LM v1 (.lmodel) package.";return false;}
         if(!u32(f,vocabN)||!u32(f,hidden)||!u32(f,ffn)||!u32(f,layers)||!u32(f,heads)||!u32(f,kvHeads)||!u32(f,maxCtx)||!u32(f,bos)||!u32(f,eos)||!u32(f,maxNew)||!f32(f,eps)||!f32(f,theta)||!u32(f,count)||!u32(f,tokenizer)){e="Truncated LAMER-LM header.";return false;}
@@ -146,7 +171,12 @@ struct InferenceEngine::Impl {
                 expected=(elems/quant::Q4K_BLOCK_VALUES)*quant::Q4K_BLOCK_BYTES;
             } else {e="Unsupported tensor data type.";return false;}
             if(!u64(f,n)||n!=expected||n>MAX_FILE-total||n>SIZE_MAX){e="Unsupported tensor payload byte count.";return false;}
-            total+=n;x.data.resize(size_t(n));if(!bytes(f,x.data.data(),x.data.size())){e="Truncated tensor payload.";return false;}
+            total+=n;
+            const auto payloadOffset=f.tellg();
+            if(payloadOffset<0||uint64_t(payloadOffset)>modelMap.length||n>modelMap.length-uint64_t(payloadOffset)){e="Tensor payload points outside the mapped model.";return false;}
+            x.mapped=modelMap.base+uint64_t(payloadOffset);x.byteCount=n;
+            f.seekg(static_cast<std::streamoff>(n),std::ios::cur);
+            if(!f){e="Truncated tensor payload.";return false;}
             if(!weights.emplace(name,std::move(x)).second){e="Duplicate tensor name.";return false;}
         }
         if(!buildTrie(e)||!validate(e))return false;
