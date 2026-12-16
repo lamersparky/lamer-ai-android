@@ -10,6 +10,9 @@
 #include <map>
 #include <new>
 #include <unordered_map>
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 namespace lamer {
 namespace {
@@ -39,13 +42,46 @@ bool shape(const Tensor &t,std::initializer_list<uint64_t> d){return t.dims==std
 void norm(const std::vector<float>&x,const Tensor&w,float eps,std::vector<float>&y){
     double s=0;for(float v:x)s+=double(v)*v;float k=1/std::sqrt(float(s/x.size())+eps);y.resize(x.size());for(size_t i=0;i<x.size();++i)y[i]=x[i]*k*w.get(i);
 }
+float dotFloat(const float *a,const float *b,size_t n){
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    float32x4_t a0=vdupq_n_f32(0),a1=vdupq_n_f32(0),a2=vdupq_n_f32(0),a3=vdupq_n_f32(0);
+    size_t i=0;
+    for(;i+16<=n;i+=16){
+        a0=vfmaq_f32(a0,vld1q_f32(a+i),vld1q_f32(b+i));
+        a1=vfmaq_f32(a1,vld1q_f32(a+i+4),vld1q_f32(b+i+4));
+        a2=vfmaq_f32(a2,vld1q_f32(a+i+8),vld1q_f32(b+i+8));
+        a3=vfmaq_f32(a3,vld1q_f32(a+i+12),vld1q_f32(b+i+12));
+    }
+    float sum=vaddvq_f32(vaddq_f32(vaddq_f32(a0,a1),vaddq_f32(a2,a3)));
+    for(;i<n;++i)sum=std::fma(a[i],b[i],sum);
+    return sum;
+#else
+    float s0=0,s1=0,s2=0,s3=0;size_t i=0;
+    for(;i+4<=n;i+=4){s0=std::fma(a[i],b[i],s0);s1=std::fma(a[i+1],b[i+1],s1);s2=std::fma(a[i+2],b[i+2],s2);s3=std::fma(a[i+3],b[i+3],s3);}
+    float sum=(s0+s1)+(s2+s3);for(;i<n;++i)sum=std::fma(a[i],b[i],sum);return sum;
+#endif
+}
 void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y){
-    size_t rows=w.dims[0],cols=w.dims[1];y.assign(rows,0);
-    for(size_t r=0;r<rows;++r){double s=0;uint64_t b=uint64_t(r)*cols;for(size_t c=0;c<cols;++c)s+=double(w.get(b+c))*x[c];y[r]=float(s);}
+    const size_t rows=size_t(w.dims[0]),cols=size_t(w.dims[1]);y.assign(rows,0.0f);
+    if(w.type==0){
+        const float *weights=reinterpret_cast<const float*>(w.data.data());
+        for(size_t r=0;r<rows;++r)y[r]=dotFloat(weights+r*cols,x.data(),cols);
+    }else{
+        const uint16_t *weights=reinterpret_cast<const uint16_t*>(w.data.data());
+        for(size_t r=0;r<rows;++r){
+            const uint16_t *row=weights+r*cols;float sum=0;
+            for(size_t c=0;c<cols;++c)sum=std::fma(half(row[c]),x[c],sum);
+            y[r]=sum;
+        }
+    }
 }
 void add(std::vector<float>&a,const std::vector<float>&b){for(size_t i=0;i<a.size();++i)a[i]+=b[i];}
-void rope(std::vector<float>&x,uint32_t heads,uint32_t d,uint32_t pos,float theta){
-    for(uint32_t h=0;h<heads;++h)for(uint32_t i=0;i+1<d;i+=2){size_t p=size_t(h)*d+i;float a=float(pos)/std::pow(theta,float(i)/d),c=std::cos(a),s=std::sin(a),u=x[p],v=x[p+1];x[p]=u*c-v*s;x[p+1]=u*s+v*c;}
+void makeRopeAngles(uint32_t d,uint32_t pos,float theta,std::vector<float>&cosine,std::vector<float>&sine){
+    cosine.resize(d/2);sine.resize(d/2);
+    for(uint32_t i=0;i<d;i+=2){float angle=float(pos)/std::pow(theta,float(i)/d);cosine[i/2]=std::cos(angle);sine[i/2]=std::sin(angle);}
+}
+void rope(std::vector<float>&x,uint32_t heads,uint32_t d,const std::vector<float>&cosine,const std::vector<float>&sine){
+    for(uint32_t h=0;h<heads;++h)for(uint32_t i=0;i<d/2;++i){size_t p=size_t(h)*d+size_t(i)*2;float c=cosine[i],s=sine[i],u=x[p],v=x[p+1];x[p]=u*c-v*s;x[p+1]=u*s+v*c;}
 }
 std::string promptFor(const std::vector<std::string>&r,const std::vector<std::string>&c){
     std::string p;for(size_t i=0;i<r.size();++i)p+="<|"+r[i]+"|>\n"+c[i]+"\n";return p+"<|assistant|>\n";
@@ -56,8 +92,19 @@ struct InferenceEngine::Impl {
     int context=0; float eps=1e-5f,theta=10000.f;
     std::vector<std::string> vocab; std::vector<Node> trie;
     std::unordered_map<std::string,Tensor> weights;
+    struct LayerWeights { const Tensor *attnNorm=nullptr,*q=nullptr,*k=nullptr,*v=nullptr,*attnOut=nullptr,*ffnNorm=nullptr,*ffnGate=nullptr,*ffnUp=nullptr,*ffnDown=nullptr; };
+    std::vector<LayerWeights> layerWeights;
+    const Tensor *tokenEmbedding=nullptr,*outputWeight=nullptr,*outputNorm=nullptr,*outputBias=nullptr;
     std::vector<float> keys,values;
     const Tensor* t(const std::string&n)const{auto i=weights.find(n);return i==weights.end()?nullptr:&i->second;}
+    void bindTensors(){
+        tokenEmbedding=t("token_embd.weight");outputWeight=t("output.weight");outputNorm=t("output_norm.weight");outputBias=t("output.bias");
+        layerWeights.resize(layers);
+        for(uint32_t i=0;i<layers;++i){std::string p="layers."+std::to_string(i)+".";auto &w=layerWeights[i];
+            w.attnNorm=t(p+"attn_norm.weight");w.q=t(p+"attn_q.weight");w.k=t(p+"attn_k.weight");w.v=t(p+"attn_v.weight");w.attnOut=t(p+"attn_output.weight");
+            w.ffnNorm=t(p+"ffn_norm.weight");w.ffnGate=t(p+"ffn_gate.weight");w.ffnUp=t(p+"ffn_up.weight");w.ffnDown=t(p+"ffn_down.weight");
+        }
+    }
     bool buildTrie(std::string&e){
         trie.clear();trie.emplace_back();
         for(uint32_t id=0;id<vocab.size();++id){uint32_t n=0;for(uint8_t b:vocab[id]){auto i=trie[n].next.find(b);if(i==trie[n].next.end()){uint32_t q=trie.size();trie[n].next.emplace(b,q);trie.emplace_back();n=q;}else n=i->second;}if(trie[n].token>=0){e="Duplicate token string in vocabulary.";return false;}trie[n].token=int32_t(id);}
@@ -89,6 +136,7 @@ struct InferenceEngine::Impl {
             if(!weights.emplace(name,std::move(x)).second){e="Duplicate tensor name.";return false;}
         }
         if(!buildTrie(e)||!validate(e))return false;
+        bindTensors();
         uint64_t kv=uint64_t(layers)*uint64_t(ctx)*kvHeads*headDim;
         if(kv>MAX_KV/(2*sizeof(float))){e="KV cache exceeds 512 MiB. Choose a smaller context or model.";return false;}
         try{keys.assign(size_t(kv),0);values.assign(size_t(kv),0);}catch(const std::bad_alloc&){e="Not enough memory for this model's KV cache.";return false;}
@@ -103,26 +151,45 @@ struct InferenceEngine::Impl {
     }
     bool step(uint32_t token,uint32_t pos,std::vector<float>&logits,std::atomic<bool>&cancel,std::string&e){
         if(pos>=uint32_t(context)){e="Context window exhausted.";return false;}
-        std::vector<float>x(hidden);const Tensor&emb=*t("token_embd.weight");for(uint32_t i=0;i<hidden;++i)x[i]=emb.get(uint64_t(token)*hidden+i);
-        uint32_t group=heads/kvHeads;float scale=1/std::sqrt(float(headDim));
+        std::vector<float>x(hidden);const Tensor&emb=*tokenEmbedding;const size_t embBase=size_t(token)*hidden;
+        for(uint32_t i=0;i<hidden;++i)x[i]=emb.get(embBase+i);
+        const uint32_t group=heads/kvHeads;const float scale=1/std::sqrt(float(headDim));
+        std::vector<float>n,q,k,v,att,scores,proj,gate,up,cosine,sine;
+        makeRopeAngles(headDim,pos,theta,cosine,sine);
         for(uint32_t l=0;l<layers;++l){
-            if(cancel.load()){e="Generation cancelled.";return false;}std::string p="layers."+std::to_string(l)+".";
-            std::vector<float>n,q,k,v;norm(x,*t(p+"attn_norm.weight"),eps,n);mv(*t(p+"attn_q.weight"),n,q);mv(*t(p+"attn_k.weight"),n,k);mv(*t(p+"attn_v.weight"),n,v);rope(q,heads,headDim,pos,theta);rope(k,kvHeads,headDim,pos,theta);
-            uint64_t base=uint64_t(l)*context*kvHeads*headDim,at=base+uint64_t(pos)*kvHeads*headDim;
-            std::copy(k.begin(),k.end(),keys.begin()+std::ptrdiff_t(at));std::copy(v.begin(),v.end(),values.begin()+std::ptrdiff_t(at));
-            std::vector<float>att(size_t(heads)*headDim,0),scores(size_t(pos)+1);
-            for(uint32_t h=0;h<heads;++h){uint32_t kh=h/group;size_t qb=size_t(h)*headDim,kb=size_t(kh)*headDim;float mx=-std::numeric_limits<float>::infinity();
-                for(uint32_t past=0;past<=pos;++past){uint64_t cp=base+uint64_t(past)*kvHeads*headDim+kb;double dot=0;for(uint32_t d=0;d<headDim;++d)dot+=double(q[qb+d])*keys[cp+d];scores[past]=float(dot)*scale;mx=std::max(mx,scores[past]);}
-                double den=0;for(float&z:scores){z=std::exp(z-mx);den+=z;}if(!std::isfinite(den)||den<=0){e="Attention softmax failed.";return false;}
-                for(uint32_t past=0;past<=pos;++past){float prob=float(scores[past]/den);uint64_t cp=base+uint64_t(past)*kvHeads*headDim+kb;for(uint32_t d=0;d<headDim;++d)att[qb+d]+=prob*values[cp+d];}
+            if(cancel.load()){e="Generation cancelled.";return false;}
+            const LayerWeights &w=layerWeights[l];
+            norm(x,*w.attnNorm,eps,n);mv(*w.q,n,q);mv(*w.k,n,k);mv(*w.v,n,v);
+            rope(q,heads,headDim,cosine,sine);rope(k,kvHeads,headDim,cosine,sine);
+            const uint64_t base=uint64_t(l)*context*kvHeads*headDim;
+            const uint64_t at=base+uint64_t(pos)*kvHeads*headDim;
+            std::copy(k.begin(),k.end(),keys.begin()+std::ptrdiff_t(at));
+            std::copy(v.begin(),v.end(),values.begin()+std::ptrdiff_t(at));
+            att.assign(size_t(heads)*headDim,0.0f);scores.resize(size_t(pos)+1);
+            for(uint32_t h=0;h<heads;++h){
+                const uint32_t kh=h/group;const size_t qb=size_t(h)*headDim,kb=size_t(kh)*headDim;
+                float mx=-std::numeric_limits<float>::infinity();
+                for(uint32_t past=0;past<=pos;++past){
+                    const uint64_t cp=base+uint64_t(past)*kvHeads*headDim+kb;
+                    scores[past]=dotFloat(q.data()+qb,keys.data()+cp,headDim)*scale;
+                    mx=std::max(mx,scores[past]);
+                }
+                float den=0.0f;
+                for(float &z:scores){z=std::exp(z-mx);den+=z;}
+                if(!std::isfinite(den)||den<=0){e="Attention softmax failed.";return false;}
+                for(uint32_t past=0;past<=pos;++past){
+                    const float prob=scores[past]/den;
+                    const uint64_t cp=base+uint64_t(past)*kvHeads*headDim+kb;
+                    for(uint32_t d=0;d<headDim;++d)att[qb+d]+=prob*values[cp+d];
+                }
             }
-            std::vector<float>proj;mv(*t(p+"attn_output.weight"),att,proj);add(x,proj);norm(x,*t(p+"ffn_norm.weight"),eps,n);
-            std::vector<float>gate,up;mv(*t(p+"ffn_gate.weight"),n,gate);mv(*t(p+"ffn_up.weight"),n,up);
-            for(size_t j=0;j<gate.size();++j){float sig=1/(1+std::exp(-gate[j]));gate[j]=gate[j]*sig*up[j];}
-            mv(*t(p+"ffn_down.weight"),gate,proj);add(x,proj);
+            mv(*w.attnOut,att,proj);add(x,proj);norm(x,*w.ffnNorm,eps,n);
+            mv(*w.ffnGate,n,gate);mv(*w.ffnUp,n,up);
+            for(size_t j=0;j<gate.size();++j){const float z=gate[j];gate[j]=(z/(1.0f+std::exp(-z)))*up[j];}
+            mv(*w.ffnDown,gate,proj);add(x,proj);
         }
-        std::vector<float>n;norm(x,*t("output_norm.weight"),eps,n);mv(*t("output.weight"),n,logits);
-        if(auto b=t("output.bias"))for(uint32_t i=0;i<vocabN;++i)logits[i]+=b->get(i);
+        norm(x,*outputNorm,eps,n);mv(*outputWeight,n,logits);
+        if(outputBias)for(uint32_t i=0;i<vocabN;++i)logits[i]+=outputBias->get(i);
         return true;
     }
     bool tokenizePrompt(const std::string&p,std::vector<uint32_t>&ids,std::string&e)const{return tokenize(p,ids,e);}
