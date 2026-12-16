@@ -58,3 +58,10 @@ Each supplied message is formatted as `<|ROLE|>\nmessage\n`; the generation pref
 - Tensor payloads are loaded into app memory; memory mapping and streaming load are future work.
 - Greedy sampling only. Temperature, top-k, top-p, and repetition penalty are not implemented.
 - No model converter is included yet. A converter must validate both architecture and tokenizer before writing this format. Renaming a .gguf file is not conversion.
+
+
+## Gemma 4 E2B architecture foundation
+
+The native tree now contains a separately tested Gemma 4 E2B text-architecture profile and scalar kernel primitives. The profile encodes the official 35-layer pattern (four 512-token sliding layers followed by one global layer), 256-dimensional local heads, 512-dimensional global heads, 25% global p-RoPE, 20 shared-KV consumer layers, 6,144/12,288 GeGLU widths, Q/K RMS normalization, residual scaling, and final 30.0 logit soft-capping.
+
+This is an architecture foundation and test target, **not yet a Gemma 4 checkpoint loader**. The active LAMER-LM v1 loader still only loads the original dense format. Gemma 4 E2B also requires its tokenizer v4, per-layer embedding tables and projections, model-specific pre/post norms, real checkpoint tensor mapping, and a converter. No GGUF or Hugging Face checkpoint is loadable in this stage. Vision and audio encoders are explicitly out of scope for this text-only milestone.
