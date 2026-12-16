@@ -3,6 +3,7 @@ package com.lamersparky.lamerai.core
 /** JNI bridge to the in-tree LAMER C++ inference engine. Run load/generate/unload off the UI thread. */
 class NativeEngine {
     external fun nativeBackendStatus(): String
+    external fun nativeLastPerformance(): String
     external fun nativeIsModelLoaded(): Boolean
     /** Loads a LAMER-LM v1 .lmodel package from app-private storage. */
     external fun nativeLoadModel(modelPath: String, contextTokens: Int): String
