@@ -35,6 +35,8 @@ int main(){try{
  check(std::fabs(q4kDot(block.data(),x.data(),x.size())-896.0f)<1e-4f,"Q4_K dot product");
  bool rejected=false;try{(void)q4kByteCount(255);}catch(const std::invalid_argument&){rejected=true;}
  check(rejected,"Q4_K rejects incomplete block");
+ bool q4Overflow=false;try{(void)q4kByteCount(SIZE_MAX-255U);}catch(const std::invalid_argument&){q4Overflow=true;}
+ check(q4Overflow,"Q4_K rejects byte-count overflow");
 
  std::vector<uint8_t> q6(Q6K_BLOCK_BYTES,0);
  for(unsigned i=0;i<128;++i)q6[i]=0x11; // low nibbles for q1/q3 and q2/q4
@@ -50,6 +52,8 @@ int main(){try{
  check(std::fabs(q6kDot(q6.data(),x.data(),x.size())-2176.0f)<1e-4f,"Q6_K dot product with subgroup scales");
  bool q6Rejected=false;try{(void)q6kByteCount(255);}catch(const std::invalid_argument&){q6Rejected=true;}
  check(q6Rejected,"Q6_K rejects incomplete block");
+ bool q6Overflow=false;try{(void)q6kByteCount(SIZE_MAX-255U);}catch(const std::invalid_argument&){q6Overflow=true;}
+ check(q6Overflow,"Q6_K rejects byte-count overflow");
 
  // Quantize a mixed-sign activation vector once and compare integer-dot paths
  // with the scalar dequantize-then-dot references.
