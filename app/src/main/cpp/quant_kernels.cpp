@@ -19,6 +19,7 @@ extern "C" int32_t lamer_dotprod_i8(const int8_t*,const int8_t*,size_t);
 extern "C" int32_t lamer_dot_q4_group(const uint8_t*,const int8_t*,bool);
 extern "C" int32_t lamer_dot_q6_subgroup(const uint8_t*,const uint8_t*,unsigned,unsigned,const int8_t*);
 extern "C" void lamer_dot_q4_block(const uint8_t*,const int8_t*,int32_t*);
+extern "C" void lamer_dot_q4_block4(const uint8_t* const*,const int8_t*,int32_t*);
 extern "C" void lamer_dot_q6_block(const uint8_t*,const int8_t*,const int16_t*,int32_t*);
 namespace {
 float halfToFloat(const uint8_t* p) {
@@ -353,6 +354,47 @@ float q4kDotQ8K(const uint8_t* weights,const int8_t* q8,const float* blockScales
  }
  return result;
 }
+void q4kDotQ8K4(const uint8_t* const* rowWeights,size_t rowCount,
+                 const int8_t* q8,const float* blockScales,
+                 const int16_t* groupSums,size_t n,float* output) {
+ if(!rowWeights||!output||rowCount==0||rowCount>4||
+    !q8||!blockScales||!groupSums||!n||n%Q4K_BLOCK_VALUES)
+  throw std::invalid_argument("Q4_K four-row dot requires one to four valid rows and Q8_K activations");
+ for(size_t row=0;row<rowCount;++row)
+  if(!rowWeights[row])throw std::invalid_argument("Q4_K matrix row pointer is null");
+ if(!hasPackedQuantKernels()) {
+  for(size_t row=0;row<rowCount;++row)
+   output[row]=q4kDotQ8K(rowWeights[row],q8,blockScales,groupSums,n);
+  return;
+ }
+ const size_t blocks=n/Q4K_BLOCK_VALUES;
+ float results[4]{};
+ for(size_t block=0;block<blocks;++block) {
+  const uint8_t* blockRows[4]{};
+  const uint8_t* packedRows[4]{};
+  int32_t dots[32]{};
+  const int8_t* activations=q8+block*Q4K_BLOCK_VALUES;
+  const float d8=blockScales[block];
+  for(size_t row=0;row<rowCount;++row) {
+   blockRows[row]=rowWeights[row]+block*Q4K_BLOCK_BYTES;
+   packedRows[row]=blockRows[row]+16U;
+  }
+  lamer_dot_q4_block4(packedRows,activations,dots);
+  for(size_t row=0;row<rowCount;++row) {
+   const uint8_t* b=blockRows[row];
+   const float d=halfToFloat(b),dmin=halfToFloat(b+2U);
+   for(unsigned group=0;group<8;++group) {
+    unsigned scale=0,minimum=0;scaleMin(b+4U,group,scale,minimum);
+    const int32_t sumQ=int32_t(groupSums[block*16U+group*2U])+
+                       int32_t(groupSums[block*16U+group*2U+1U]);
+    results[row]=std::fma(d*d8*float(scale),float(dots[row*8U+group]),results[row]);
+    results[row]=std::fma(-dmin*d8*float(minimum),float(sumQ),results[row]);
+   }
+  }
+ }
+ for(size_t row=0;row<rowCount;++row)output[row]=results[row];
+}
+
 float q6kDotQ8K(const uint8_t* weights,const int8_t* q8,const float* blockScales,const int16_t* groupSums,size_t n) {
  checkQ8Inputs(weights,q8,blockScales,groupSums,n);
  float result=0;
