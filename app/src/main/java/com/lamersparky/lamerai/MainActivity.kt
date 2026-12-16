@@ -258,9 +258,9 @@ class MainActivity : Activity() {
             io.execute {
                 runCatching {
                     uris.map { modelUri ->
-                        val name = queryDisplayName(modelUri) ?: "imported-model.gguf"
-                        models.import(modelUri, name)
-                    }
+                        modelUri to (queryDisplayName(modelUri) ?: "imported-model.gguf")
+                    }.sortedBy { it.second.lowercase() }
+                        .map { (modelUri, name) -> models.import(modelUri, name) }
                 }.onSuccess { files ->
                     runOnUiThread {
                         files.firstOrNull()?.let { models.selectModel(it) }
