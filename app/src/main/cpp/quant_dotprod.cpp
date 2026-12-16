@@ -158,12 +158,49 @@ extern "C" void lamer_dot_q4_block4(const uint8_t* const* packedRows,
                                       const int8_t* activations,size_t rowCount,int32_t* output) {
     if(!packedRows||!activations||!output||rowCount==0||rowCount>4)return;
 #if defined(__aarch64__) && defined(__ARM_FEATURE_DOTPROD)
-    // Four output rows consume the same activation vectors. Load each
-    // 16-byte activation slice once, then accumulate all four rows.
     const uint8x16_t mask=vdupq_n_u8(15);
+    if(rowCount==4) {
+        // Fixed four-row path: named accumulators keep the hot state in
+        // vector registers and let the compiler unroll the row dimension.
+        for(unsigned pair=0;pair<4;++pair) {
+            int32x4_t e0=vdupq_n_s32(0),e1=vdupq_n_s32(0);
+            int32x4_t e2=vdupq_n_s32(0),e3=vdupq_n_s32(0);
+            int32x4_t o0=vdupq_n_s32(0),o1=vdupq_n_s32(0);
+            int32x4_t o2=vdupq_n_s32(0),o3=vdupq_n_s32(0);
+            const int8_t* evenInput=activations+pair*64U;
+            const int8_t* oddInput=evenInput+32U;
+            for(unsigned offset=0;offset<32;offset+=16) {
+                const int8x16_t aEven=vld1q_s8(evenInput+offset);
+                const int8x16_t aOdd=vld1q_s8(oddInput+offset);
+                const uint8x16_t r0=vld1q_u8(packedRows[0]+pair*32U+offset);
+                const uint8x16_t r1=vld1q_u8(packedRows[1]+pair*32U+offset);
+                const uint8x16_t r2=vld1q_u8(packedRows[2]+pair*32U+offset);
+                const uint8x16_t r3=vld1q_u8(packedRows[3]+pair*32U+offset);
+                e0=vdotq_s32(e0,vreinterpretq_s8_u8(vandq_u8(r0,mask)),aEven);
+                e1=vdotq_s32(e1,vreinterpretq_s8_u8(vandq_u8(r1,mask)),aEven);
+                e2=vdotq_s32(e2,vreinterpretq_s8_u8(vandq_u8(r2,mask)),aEven);
+                e3=vdotq_s32(e3,vreinterpretq_s8_u8(vandq_u8(r3,mask)),aEven);
+                o0=vdotq_s32(o0,vreinterpretq_s8_u8(vshrq_n_u8(r0,4)),aOdd);
+                o1=vdotq_s32(o1,vreinterpretq_s8_u8(vshrq_n_u8(r1,4)),aOdd);
+                o2=vdotq_s32(o2,vreinterpretq_s8_u8(vshrq_n_u8(r2,4)),aOdd);
+                o3=vdotq_s32(o3,vreinterpretq_s8_u8(vshrq_n_u8(r3,4)),aOdd);
+            }
+            output[pair*2U]=vaddvq_s32(e0);
+            output[8U+pair*2U]=vaddvq_s32(e1);
+            output[16U+pair*2U]=vaddvq_s32(e2);
+            output[24U+pair*2U]=vaddvq_s32(e3);
+            output[pair*2U+1U]=vaddvq_s32(o0);
+            output[8U+pair*2U+1U]=vaddvq_s32(o1);
+            output[16U+pair*2U+1U]=vaddvq_s32(o2);
+            output[24U+pair*2U+1U]=vaddvq_s32(o3);
+        }
+        return;
+    }
+    // Tail groups are uncommon. Keep this path compact and only touch the
+    // active rows rather than doing work for padded rows.
     for(unsigned pair=0;pair<4;++pair) {
-        int32x4_t even[4]={vdupq_n_s32(0),vdupq_n_s32(0),vdupq_n_s32(0),vdupq_n_s32(0)};
-        int32x4_t odd[4]={vdupq_n_s32(0),vdupq_n_s32(0),vdupq_n_s32(0),vdupq_n_s32(0)};
+        int32x4_t even[3]={vdupq_n_s32(0),vdupq_n_s32(0),vdupq_n_s32(0)};
+        int32x4_t odd[3]={vdupq_n_s32(0),vdupq_n_s32(0),vdupq_n_s32(0)};
         const int8_t* evenInput=activations+pair*64U;
         const int8_t* oddInput=evenInput+32U;
         for(unsigned offset=0;offset<32;offset+=16) {
@@ -187,7 +224,6 @@ extern "C" void lamer_dot_q4_block4(const uint8_t* const* packedRows,
         lamer_dot_q4_block(packedRows[row],activations,output+row*8U);
 #endif
 }
-
 extern "C" void lamer_dot_q6_block(const uint8_t* block,const int8_t* activations,
                                     const int16_t* sums,int32_t* output) {
     if(!block||!activations||!sums||!output)return;
