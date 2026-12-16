@@ -29,6 +29,7 @@ The 10× target is demonstrated only when the ratio is at least 10.0 on the same
 - Persistent CPU workers for large matrix-vector output rows.
 - Layer tensor pointers bound once when a model loads.
 - Per-token decoder vectors retain their capacity across decode steps, avoiding repeated allocation and release of the same scratch buffers.
+- Q/K/V projections are submitted as one row-parallel job; feed-forward gate/up projections are submitted as another, reducing worker-pool wakeups per layer.
 - RoPE angles calculated once per position and reused across query/key vectors.
 - Avoid the final decoder pass when the output-token limit has already been reached.
 
