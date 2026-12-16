@@ -116,6 +116,40 @@ float q6kDot(const uint8_t* blocks,const float* x,size_t n) {
  for(size_t blockIndex=0;blockIndex<n/Q4K_BLOCK_VALUES;++blockIndex) {
   const uint8_t* b=blocks+blockIndex*Q6K_BLOCK_BYTES;
   const float d=halfToFloat(b+208U);
+#if defined(__aarch64__) && defined(__ARM_NEON)
+  float32x4_t acc0=vdupq_n_f32(0),acc1=vdupq_n_f32(0);
+  float32x4_t acc2=vdupq_n_f32(0),acc3=vdupq_n_f32(0);
+  for(unsigned halfBlock=0;halfBlock<2;++halfBlock) {
+   const uint8_t* ql=b+halfBlock*64U;
+   const uint8_t* qh=b+128U+halfBlock*32U;
+   const int8_t* scales=reinterpret_cast<const int8_t*>(b+192U)+halfBlock*8U;
+   for(unsigned segment=0;segment<4;++segment) {
+    const unsigned nibbleShift=segment>=2U?4U:0U;
+    const unsigned highShift=segment*2U;
+    for(unsigned sub=0;sub<2;++sub) {
+     const size_t inOffset=blockIndex*Q4K_BLOCK_VALUES+halfBlock*128U+segment*32U+sub*16U;
+     const uint8_t* lowBytes=ql+((segment&1U)?32U:0U)+sub*16U;
+     const uint8_t* highBytes=qh+sub*16U;
+     const uint8x16_t raw=vld1q_u8(lowBytes);
+     const uint8x16_t low=nibbleShift?vshrq_n_u8(raw,4):vandq_u8(raw,vdupq_n_u8(15));
+     const uint8x16_t highBits=vandq_u8(vshrq_n_u8(vld1q_u8(highBytes),highShift),vdupq_n_u8(3));
+     const uint8x16_t sixBits=vorrq_u8(low,vshlq_n_u8(highBits,4));
+     const uint16x8_t lo16=vmovl_u8(vget_low_u8(sixBits));
+     const uint16x8_t hi16=vmovl_u8(vget_high_u8(sixBits));
+     const float32x4_t q0=vmulq_n_f32(vsubq_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(lo16))),vdupq_n_f32(32)),d*float(scales[segment*2U+sub]));
+     const float32x4_t q1=vmulq_n_f32(vsubq_f32(vcvtq_f32_u32(vmovl_u16(vget_high_u16(lo16))),vdupq_n_f32(32)),d*float(scales[segment*2U+sub]));
+     const float32x4_t q2=vmulq_n_f32(vsubq_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(hi16))),vdupq_n_f32(32)),d*float(scales[segment*2U+sub]));
+     const float32x4_t q3=vmulq_n_f32(vsubq_f32(vcvtq_f32_u32(vmovl_u16(vget_high_u16(hi16))),vdupq_n_f32(32)),d*float(scales[segment*2U+sub]));
+     const float* v=x+inOffset;
+     acc0=vfmaq_f32(acc0,q0,vld1q_f32(v));
+     acc1=vfmaq_f32(acc1,q1,vld1q_f32(v+4));
+     acc2=vfmaq_f32(acc2,q2,vld1q_f32(v+8));
+     acc3=vfmaq_f32(acc3,q3,vld1q_f32(v+12));
+    }
+   }
+  }
+  sum+=vaddvq_f32(vaddq_f32(vaddq_f32(acc0,acc1),vaddq_f32(acc2,acc3)));
+#else
   for(unsigned halfBlock=0;halfBlock<2;++halfBlock) {
    const uint8_t* ql=b+halfBlock*64U;
    const uint8_t* qh=b+128U+halfBlock*32U;
@@ -135,6 +169,7 @@ float q6kDot(const uint8_t* blocks,const float* x,size_t n) {
     }
    }
   }
+#endif
  }
  return sum;
 }
