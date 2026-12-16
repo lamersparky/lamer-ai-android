@@ -138,9 +138,11 @@ checks = {
         and "q4kDotQ8K" in engine_core and "q6kDotQ8K" in engine_core
         and "dotI8" in read("app/src/main/cpp/quant_kernels.cpp")
     ),
-    "Q4_K and Q6_K unpack directly in AVX2 or ARM SDOT kernels": (
-        "lamer_dot_q4_group" in read("app/src/main/cpp/quant_kernels.cpp")
-        and "lamer_dot_q6_subgroup" in read("app/src/main/cpp/quant_kernels.cpp")
+    "Q4_K and Q6_K unpack directly in AVX2 or ARM SDOT block kernels": (
+        "lamer_dot_q4_block" in read("app/src/main/cpp/quant_kernels.cpp")
+        and "lamer_dot_q6_block" in read("app/src/main/cpp/quant_kernels.cpp")
+        and "lamer_dot_q4_block(packed,activations,dots)" in read("app/src/main/cpp/quant_kernels.cpp")
+        and "lamer_dot_q6_block(b,activations,groupSums+block*16U,dots)" in read("app/src/main/cpp/quant_kernels.cpp")
         and "_mm256_maddubs_epi16" in read("app/src/main/cpp/quant_dotprod.cpp")
         and "vdotq_s32" in read("app/src/main/cpp/quant_dotprod.cpp")
         and "tests/quantization_check.cpp" in read("tests/run-native-checks.sh")
@@ -148,7 +150,8 @@ checks = {
     "Q8_K precomputes 16-value sums for Q4/Q6 corrections": (
         "sums.assign(blocks*16U,0)" in read("app/src/main/cpp/quant_kernels.cpp")
         and "groupSums[block*16U+group*2U" in read("app/src/main/cpp/quant_kernels.cpp")
-        and "groupSums[block*16U+group*2U+subgroup]" in read("app/src/main/cpp/quant_kernels.cpp")
+        and "sums[slot]" in read("app/src/main/cpp/quant_dotprod.cpp")
+        and "groupSums+block*16U" in read("app/src/main/cpp/quant_kernels.cpp")
         and "Q8_K precomputes 16-value activation sums" in read("tests/quantization_check.cpp")
     ),
     "Decoder reuses scratch vectors across token steps": (
