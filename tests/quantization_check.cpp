@@ -3,6 +3,7 @@
 #include <cstring>
 #include <iostream>
 #include <limits>
+#include <utility>
 #include <stdexcept>
 #include <vector>
 using namespace lamer::quant;
@@ -34,12 +35,15 @@ int main(){try{
  std::vector<uint8_t> q6(Q6K_BLOCK_BYTES,0);
  for(unsigned i=0;i<128;++i)q6[i]=0x11; // low nibbles for q1/q3 and q2/q4
  for(unsigned i=128;i<192;++i)q6[i]=0xaa; // upper two bits = 2: q = 33 - 32 = 1
- for(unsigned i=192;i<208;++i)q6[i]=1; // signed subgroup scales
+ for(unsigned i=192;i<208;++i)q6[i]=uint8_t(i-191); // distinct signed scale per 16-value subgroup
  putHalf(q6.data()+208,0x3c00); // super-block d = 1
  check(q6kByteCount(256)==210,"Q6_K block byte count");
- for(size_t index:{size_t(0),size_t(31),size_t(32),size_t(63),size_t(64),size_t(95),size_t(96),size_t(127),size_t(128),size_t(255)})
-  check(std::fabs(q6kValue(q6.data(),index)-1.0f)<1e-6f,"Q6_K packed six-bit value");
- check(std::fabs(q6kDot(q6.data(),x.data(),x.size())-256.0f)<1e-4f,"Q6_K dot product");
+ const std::vector<std::pair<size_t,float>> q6Expected={
+  {0,1},{31,2},{32,3},{63,4},{64,5},{95,6},{96,7},{127,8},{128,9},{255,16}
+ };
+ for(const auto& item:q6Expected)
+  check(std::fabs(q6kValue(q6.data(),item.first)-item.second)<1e-6f,"Q6_K packed values and 16-value scales");
+ check(std::fabs(q6kDot(q6.data(),x.data(),x.size())-2176.0f)<1e-4f,"Q6_K dot product with subgroup scales");
  bool q6Rejected=false;try{(void)q6kByteCount(255);}catch(const std::invalid_argument&){q6Rejected=true;}
  check(q6Rejected,"Q6_K rejects incomplete block");
 
@@ -56,8 +60,28 @@ int main(){try{
  const float q6Reference=q6kDot(q6.data(),activations.data(),activations.size());
  const float q6Integer=q6kDotQ8K(q6.data(),q8.data(),q8Scales.data(),q8Sums.data(),activations.size());
  check(std::fabs(q6Integer-q6Reference)<0.025f*std::fabs(q6Reference)+0.01f,"Q6_K Q8_K integer dot accuracy");
+
+ // Six 256-value blocks exercise the common 1536-column hidden-state shape.
+ std::vector<uint8_t> q4Multi(6*Q4K_BLOCK_BYTES),q6Multi(6*Q6K_BLOCK_BYTES);
+ for(size_t blockIndex=0;blockIndex<6;++blockIndex) {
+  std::memcpy(q4Multi.data()+blockIndex*Q4K_BLOCK_BYTES,block.data(),Q4K_BLOCK_BYTES);
+  std::memcpy(q6Multi.data()+blockIndex*Q6K_BLOCK_BYTES,q6.data(),Q6K_BLOCK_BYTES);
+ }
+ std::vector<float> multiInput(1536);
+ for(size_t i=0;i<multiInput.size();++i)
+  multiInput[i]=std::sin(float(i)*0.037f)*1.3f-std::cos(float(i)*0.013f)*0.6f;
+ std::vector<int8_t> multiQ8;std::vector<float> multiScales;std::vector<int16_t> multiSums;
+ quantizeQ8K(multiInput.data(),multiInput.size(),multiQ8,multiScales,multiSums);
+ check(q4kByteCount(multiInput.size())==6*Q4K_BLOCK_BYTES,"Q4_K six-block row size");
+ check(q6kByteCount(multiInput.size())==6*Q6K_BLOCK_BYTES,"Q6_K six-block row size");
+ const float q4MultiRef=q4kDot(q4Multi.data(),multiInput.data(),multiInput.size());
+ const float q4MultiQ8=q4kDotQ8K(q4Multi.data(),multiQ8.data(),multiScales.data(),multiSums.data(),multiInput.size());
+ check(std::fabs(q4MultiQ8-q4MultiRef)<0.025f*std::fabs(q4MultiRef)+0.02f,"Q4_K six-block Q8 indexing");
+ const float q6MultiRef=q6kDot(q6Multi.data(),multiInput.data(),multiInput.size());
+ const float q6MultiQ8=q6kDotQ8K(q6Multi.data(),multiQ8.data(),multiScales.data(),multiSums.data(),multiInput.size());
+ check(std::fabs(q6MultiQ8-q6MultiRef)<0.025f*std::fabs(q6MultiRef)+0.02f,"Q6_K six-block Q8 indexing");
  bool nonFiniteRejected=false;activations[4]=std::numeric_limits<float>::quiet_NaN();
  try{quantizeQ8K(activations.data(),activations.size(),q8,q8Scales,q8Sums);}catch(const std::invalid_argument&){nonFiniteRejected=true;}
  check(nonFiniteRejected,"Q8_K rejects non-finite activations");
- std::cout<<"PASS Q4_K/Q6_K layouts, Q8_K activation quantization, integer dot products and accuracy\n";return 0;
+ std::cout<<"PASS Q4_K/Q6_K subgroup scales, six-block Q8_K integer dots, dispatch and accuracy\n";return 0;
  }catch(const std::exception& e){std::cerr<<"FAIL Q4_K checks: "<<e.what()<<'\n';return 1;}}
