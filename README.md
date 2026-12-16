@@ -14,7 +14,7 @@ The Android app now contains an in-tree C++17 inference runtime. It does **not**
 
 The first implementation is a CPU-only dense decoder-only Transformer runtime. It implements model loading, a greedy longest-token tokenizer, RMSNorm, RoPE, grouped-query causal attention, SwiGLU feed-forward layers, a KV cache, greedy token selection, streaming JNI callbacks, cancellation, and unload.
 
-The runtime loads the first LAMER-owned model package format, **LAMER-LM v1 (`.lmodel`)**. The format supports F32 and F16 tensor payloads and is documented in [`docs/LMER_MODEL_FORMAT.md`](docs/LMER_MODEL_FORMAT.md).
+The runtime loads the first LAMER-owned model package format, **LAMER-LM v1 (`.lmodel`)**. Tensor payloads support F32, F16, and Q4_K; weights are memory-mapped read-only, and the F32 matvec path uses ARM64 NEON with a portable fallback. The format is documented in [`docs/LMER_MODEL_FORMAT.md`](docs/LMER_MODEL_FORMAT.md).
 
 **Important compatibility limit:** This prototype is not yet compatible with GGUF files or Gemma 4. It does not yet include a converter from Hugging Face/GGUF model weights and tokenizers. The current architecture is a dense LLaMA-style decoder; Gemma-specific layer details, MoE, multimodal inputs, and Gemma 4's mobile runtime profile are not implemented. Existing `.gguf` files cannot be used by simply renaming them to `.lmodel`.
 
@@ -48,7 +48,7 @@ The GitHub Actions workflow installs the required SDK/NDK/CMake components, runs
 
 The native engine's host smoke test builds the JNI shared library with `-Werror`, writes a synthetic LAMER-LM model, loads it, exercises tokenization, a complete one-layer transformer forward pass, greedy sampling, the streaming callback, and unload. This verifies the runtime mechanics against a tiny synthetic model. It is **not** a quality test for a trained language model.
 
-An Android NDK build, APK installation, physical-device performance test, and real trained-model generation test are still required. Until those gates pass, this is an engineering prototype, not a release-ready mobile LLM runtime.
+ARM64 hot-path optimizations, Q4_K kernels, and read-only weight mapping are in progress. A real-device benchmark against llama.cpp using identical model files, quantization, context, prompt, and generation settings is still required; the 10× speed target is aspirational and has not been demonstrated. Until those gates pass, this is an engineering prototype, not a release-ready mobile LLM runtime.
 
 ## Safety and storage rules
 
