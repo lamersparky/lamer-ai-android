@@ -86,19 +86,46 @@ float dotFloat(const float *a,const float *b,size_t n){
     float sum=(s0+s1)+(s2+s3);for(;i<n;++i)sum=std::fma(a[i],b[i],sum);return sum;
 #endif
 }
+float dotF32Weights(const uint8_t *a,const float *b,size_t n){
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    float32x4_t a0=vdupq_n_f32(0),a1=vdupq_n_f32(0),a2=vdupq_n_f32(0),a3=vdupq_n_f32(0);
+    size_t i=0;
+    for(;i+16<=n;i+=16){
+        a0=vfmaq_f32(a0,vreinterpretq_f32_u8(vld1q_u8(a+i*4)),vld1q_f32(b+i));
+        a1=vfmaq_f32(a1,vreinterpretq_f32_u8(vld1q_u8(a+(i+4)*4)),vld1q_f32(b+i+4));
+        a2=vfmaq_f32(a2,vreinterpretq_f32_u8(vld1q_u8(a+(i+8)*4)),vld1q_f32(b+i+8));
+        a3=vfmaq_f32(a3,vreinterpretq_f32_u8(vld1q_u8(a+(i+12)*4)),vld1q_f32(b+i+12));
+    }
+    float sum=vaddvq_f32(vaddq_f32(vaddq_f32(a0,a1),vaddq_f32(a2,a3)));
+    for(;i<n;++i){float w=0;std::memcpy(&w,a+i*4,4);sum=std::fma(w,b[i],sum);}
+    return sum;
+#else
+    float s0=0,s1=0,s2=0,s3=0;size_t i=0;
+    for(;i+4<=n;i+=4){
+        float w0=0,w1=0,w2=0,w3=0;
+        std::memcpy(&w0,a+i*4,4);std::memcpy(&w1,a+(i+1)*4,4);
+        std::memcpy(&w2,a+(i+2)*4,4);std::memcpy(&w3,a+(i+3)*4,4);
+        s0=std::fma(w0,b[i],s0);s1=std::fma(w1,b[i+1],s1);
+        s2=std::fma(w2,b[i+2],s2);s3=std::fma(w3,b[i+3],s3);
+    }
+    float sum=(s0+s1)+(s2+s3);
+    for(;i<n;++i){float w=0;std::memcpy(&w,a+i*4,4);sum=std::fma(w,b[i],sum);}
+    return sum;
+#endif
+}
 void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y){
     const size_t rows=size_t(w.dims[0]),cols=size_t(w.dims[1]);y.assign(rows,0.0f);
     if(w.type==0){
-        const float *weights=reinterpret_cast<const float*>(w.raw());
-        for(size_t r=0;r<rows;++r)y[r]=dotFloat(weights+r*cols,x.data(),cols);
+        const uint8_t *weights=w.raw();
+        for(size_t r=0;r<rows;++r)y[r]=dotF32Weights(weights+r*cols*4,x.data(),cols);
     }else if(w.type==2){
         const size_t rowBytes=quant::q4kByteCount(cols);
         for(size_t r=0;r<rows;++r)y[r]=quant::q4kDot(w.raw()+r*rowBytes,x.data(),cols);
     }else{
-        const uint16_t *weights=reinterpret_cast<const uint16_t*>(w.raw());
+        const uint8_t *weights=w.raw();
         for(size_t r=0;r<rows;++r){
-            const uint16_t *row=weights+r*cols;float sum=0;
-            for(size_t c=0;c<cols;++c)sum=std::fma(half(row[c]),x[c],sum);
+            const uint8_t *row=weights+r*cols*2;float sum=0;
+            for(size_t c=0;c<cols;++c){uint16_t bits=0;std::memcpy(&bits,row+c*2,2);sum=std::fma(half(bits),x[c],sum);}
             y[r]=sum;
         }
     }
