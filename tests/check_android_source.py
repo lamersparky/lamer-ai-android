@@ -106,6 +106,10 @@ checks = {
         and "lamer_dotprod_i8" in read("app/src/main/cpp/quant_dotprod.cpp")
         and '"-mavx2"' in cmake
     ),
+    "x86 CPU feature probes are baseline-ISA safe": (
+        'target("default"))) bool lamer_cpu_has_avx2_fma()' in read("app/src/main/cpp/float_dotprod.cpp")
+        and 'target("default"))) bool lamer_cpu_has_f16c()' in read("app/src/main/cpp/float_dotprod.cpp")
+    ),
     "ARM64 SDOT has safe runtime feature dispatch": (
         "HWCAP_ASIMDDP" in read("app/src/main/cpp/quant_kernels.cpp")
         and "lamer_dotprod_i8" in read("app/src/main/cpp/quant_dotprod.cpp")
