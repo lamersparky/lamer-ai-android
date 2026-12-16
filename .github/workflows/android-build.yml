@@ -71,6 +71,9 @@ jobs:
       - name: Compile native engine and synthetic model smoke test
         run: bash tests/run-native-checks.sh
 
+      - name: Run Gemma 4 E2B architecture checks
+        run: bash tests/run-gemma4-checks.sh
+
       - name: Assemble debug APK
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
