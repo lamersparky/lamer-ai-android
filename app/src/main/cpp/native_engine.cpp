@@ -38,5 +38,6 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_lamersparky_lamerai_core_NativeEng
  jclass cls=e->GetObjectClass(listener);if(!cls)return toJava(e,"Could not access token listener.");
  jmethodID cb=e->GetMethodID(cls,"onToken","(Ljava/lang/String;)V");e->DeleteLocalRef(cls);if(!cb)return toJava(e,"Token listener callback unavailable.");
  std::lock_guard<std::mutex>l(g_mutex);std::string error;bool ok=g_engine.generate(r,c,[&](const std::string&s){return emit(e,listener,cb,s);},error);
- if(e->ExceptionCheck())return nullptr;return toJava(e,ok?"OK":error);
+ if (e->ExceptionCheck()) return nullptr;
+ return toJava(e, ok ? "OK" : error);
 }
