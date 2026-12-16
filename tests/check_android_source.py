@@ -14,6 +14,8 @@ engine_kt = read("app/src/main/java/com/lamersparky/lamerai/core/NativeEngine.kt
 engine_cpp = read("app/src/main/cpp/native_engine.cpp")
 engine_core = read("app/src/main/cpp/lamer_engine.cpp")
 cmake = read("app/src/main/cpp/CMakeLists.txt")
+gemma4 = read("app/src/main/cpp/gemma4_text.cpp")
+gemma4_header = read("app/src/main/cpp/gemma4_text.hpp")
 models = read("app/src/main/java/com/lamersparky/lamerai/models/ModelRepository.kt")
 store = read("app/src/main/java/com/lamersparky/lamerai/data/ChatStore.kt")
 attachments = read("app/src/main/java/com/lamersparky/lamerai/core/AttachmentReader.kt")
@@ -66,6 +68,11 @@ checks = {
         and "actions/upload-artifact@v4" in read(".github/workflows/android-build.yml")
     ),
     "Model format specification is present": (ROOT / "docs/LMER_MODEL_FORMAT.md").is_file(),
+    "Gemma 4 E2B architecture foundation is included": (
+        "gemma4_text.cpp" in cmake and "E2BProfile" in gemma4_header
+        and "applyRope" in gemma4 and "qkNorm" in gemma4 and "geGlu" in gemma4
+    ),
+    "Gemma 4 architecture checks are part of CI": "tests/run-gemma4-checks.sh" in read(".github/workflows/android-build.yml"),
 }
 
 for label, passed in checks.items():
