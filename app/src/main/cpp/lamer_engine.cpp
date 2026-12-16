@@ -255,11 +255,33 @@ struct InferenceEngine::Impl {
                 float den=0.0f;
                 for(float &z:scores){z=std::exp(z-mx);den+=z;}
                 if(!std::isfinite(den)||den<=0){e="Attention softmax failed.";return false;}
+#if defined(__aarch64__) && defined(__ARM_NEON)
+                uint32_t d=0;
+                for(;d+4<=headDim;d+=4){
+                    float32x4_t accum=vdupq_n_f32(0.0f);
+                    for(uint32_t past=0;past<=pos;++past){
+                        const float prob=scores[past]/den;
+                        const uint64_t cp=base+uint64_t(past)*kvHeads*headDim+kb+d;
+                        accum=vfmaq_f32(accum,vld1q_f32(values.data()+cp),vdupq_n_f32(prob));
+                    }
+                    vst1q_f32(att.data()+qb+d,accum);
+                }
+                for(;d<headDim;++d){
+                    float accum=0.0f;
+                    for(uint32_t past=0;past<=pos;++past){
+                        const float prob=scores[past]/den;
+                        const uint64_t cp=base+uint64_t(past)*kvHeads*headDim+kb+d;
+                        accum=std::fma(prob,values[cp],accum);
+                    }
+                    att[qb+d]=accum;
+                }
+#else
                 for(uint32_t past=0;past<=pos;++past){
                     const float prob=scores[past]/den;
                     const uint64_t cp=base+uint64_t(past)*kvHeads*headDim+kb;
                     for(uint32_t d=0;d<headDim;++d)att[qb+d]+=prob*values[cp+d];
                 }
+#endif
             }
             mv(*w.attnOut,att,proj,cpuPool.get());add(x,proj);norm(x,*w.ffnNorm,eps,n);
             mv(*w.ffnGate,n,gate,cpuPool.get());mv(*w.ffnUp,n,up,cpuPool.get());
