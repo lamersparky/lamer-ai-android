@@ -144,11 +144,6 @@ checks = {
         and "if(!produceLogits){logits.clear();return true;}" in engine_core
         and "i+1==ids.size()" in engine_core
     ),
-    "Prompt prefill skips discarded vocabulary logits": (
-        "bool produceLogits=true" in engine_core
-        and "if(!produceLogits){logits.clear();return true;}" in engine_core
-        and "i+1==ids.size()" in engine_core
-    ),
     "Q4_K low-bit tensor kernels are built and tested": (
         "quant_kernels.cpp" in cmake and "q4kDot" in engine_core and "q6kDot" in engine_core
         and "tests/quantization_check.cpp" in read("tests/run-native-checks.sh")
