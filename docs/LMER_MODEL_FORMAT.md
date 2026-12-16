@@ -20,7 +20,7 @@ All fields and tensor payloads are little-endian and are read sequentially.
 6. Exactly vocabulary-size token entries: each is `u32 byte_length` followed by raw UTF-8 bytes. Tokenizer type 0 uses greedy longest-token matching. A complete byte-fallback vocabulary is recommended.
 7. Exactly tensor-count tensor entries:
    - `u32` name length, then UTF-8 tensor name;
-   - `u32` dtype: 0 = F32, 1 = IEEE-754 F16, 2 = GGML-compatible Q4_K (256 values per 144-byte super-block);
+   - `u32` dtype: 0 = F32, 1 = IEEE-754 F16, 2 = GGML-compatible Q4_K (256 values per 144-byte super-block), 3 = GGML-compatible Q6_K (256 values per 210-byte super-block);
    - `u32` rank (1 through 4);
    - rank dimensions as `u64`;
    - `u64` payload byte length;
@@ -54,7 +54,7 @@ Each supplied message is formatted as `<|ROLE|>\nmessage\n`; the generation pref
 
 - F32, F16, and Q4_K tensors. Q4_K uses 256-value / 144-byte super-blocks with per-32-value 6-bit scale/minimum metadata. F16 and Q4_K weights are consumed without expanding the whole tensor to F32.
 - Read-only `mmap` weight access. The model package is mapped into the process address space and tensor payloads are referenced by file offset; pages are faulted in by the operating system as needed rather than copied into a second full-model heap allocation.
-- CPU kernels only. F32 matrix-vector products use ARM64 NEON with a portable fallback; output rows are distributed across a persistent pool of up to four CPU workers; Q4_K currently has a scalar reference dot kernel. No GPU, NNAPI, Vulkan, or delegate acceleration yet.
+- CPU kernels only. F32 matrix-vector products use ARM64 NEON with a portable fallback; output rows are distributed across a persistent pool of up to four CPU workers; Q4_K has ARM64 NEON and scalar paths; Q6_K currently has a scalar dot kernel. No GPU, NNAPI, Vulkan, or delegate acceleration yet.
 - F32 KV cache limited to 512 MiB; context is capped at 32,768 and further limited by the model and cache budget.
 - Greedy sampling only. Temperature, top-k, top-p, and repetition penalty are not implemented.
 - No model converter is included yet. A converter must validate both architecture and tokenizer before writing this format. Renaming a .gguf file is not conversion.
