@@ -18,7 +18,6 @@ extern "C" int32_t lamer_dotprod_i8(const int8_t* a,const int8_t* b,size_t count
     for(;i<count;++i)sum+=int32_t(a[i])*int32_t(b[i]);
     return sum;
 #elif defined(__x86_64__) && defined(__AVX2__)
-    const __m256i ones=_mm256_set1_epi16(1);
     __m256i accum=_mm256_setzero_si256();
     size_t i=0;
     for(;i+16<=count;i+=16) {
@@ -26,8 +25,7 @@ extern "C" int32_t lamer_dotprod_i8(const int8_t* a,const int8_t* b,size_t count
         const __m128i b8=_mm_loadu_si128(reinterpret_cast<const __m128i*>(b+i));
         const __m256i a16=_mm256_cvtepi8_epi16(a8);
         const __m256i b16=_mm256_cvtepi8_epi16(b8);
-        const __m256i products=_mm256_mullo_epi16(a16,b16);
-        accum=_mm256_add_epi32(accum,_mm256_madd_epi16(products,ones));
+        accum=_mm256_add_epi32(accum,_mm256_madd_epi16(a16,b16));
     }
     alignas(32) int32_t lanes[8];
     _mm256_store_si256(reinterpret_cast<__m256i*>(lanes),accum);
