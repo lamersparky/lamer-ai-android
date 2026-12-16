@@ -118,6 +118,12 @@ checks = {
         and "float_dotprod.cpp" in cmake
         and "tests/float_kernel_check.cpp" in read("tests/run-native-checks.sh")
     ),
+    "x86 attention dot and value accumulation use AVX2/FMA": (
+        "dotFloat(q.data()" in engine_core and "lamer_dot_f32_avx2(a,b,n)" in engine_core
+        and "addScaled(att.data()+qb" in engine_core
+        and "lamer_axpy_f32_avx2" in read("app/src/main/cpp/float_dotprod.cpp")
+        and "AVX2 attention AXPY" in read("tests/float_kernel_check.cpp")
+    ),
     "Q4_K and Q6_K matrix paths reuse Q8_K activation scratch and integer dots": (
         "struct Q8Scratch" in engine_core
         and "quantizeQ8K(input.data(),input.size()" in engine_core
