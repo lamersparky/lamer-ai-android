@@ -75,8 +75,18 @@ struct Tensor {
 };
 struct Node { std::map<uint8_t,uint32_t> next; int32_t token=-1; };
 bool shape(const Tensor &t,std::initializer_list<uint64_t> d){return t.dims==std::vector<uint64_t>(d);}
+float dotF32Weights(const uint8_t*,const float*,size_t);
 void norm(const std::vector<float>&x,const Tensor&w,float eps,std::vector<float>&y){
-    double s=0;for(float v:x)s+=double(v)*v;float k=1/std::sqrt(float(s/x.size())+eps);y.resize(x.size());for(size_t i=0;i<x.size();++i)y[i]=x[i]*k*w.get(i);
+    if(x.empty())throw std::invalid_argument("RMSNorm cannot normalize an empty vector.");
+    const float squareSum=dotF32Weights(reinterpret_cast<const uint8_t*>(x.data()),x.data(),x.size());
+    const float scale=1.0f/std::sqrt(squareSum/float(x.size())+eps);
+    y.resize(x.size());
+    if(w.type==0){
+        const float* weights=reinterpret_cast<const float*>(w.raw());
+        for(size_t i=0;i<x.size();++i)y[i]=(x[i]*scale)*weights[i];
+    }else{
+        for(size_t i=0;i<x.size();++i)y[i]=(x[i]*scale)*w.get(i);
+    }
 }
 float dotFloat(const float *a,const float *b,size_t n){
 #if defined(__aarch64__) && defined(__ARM_NEON)
