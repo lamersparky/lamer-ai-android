@@ -155,8 +155,8 @@ extern "C" void lamer_dot_q4_block(const uint8_t* packed,const int8_t* activatio
 }
 
 extern "C" void lamer_dot_q4_block4(const uint8_t* const* packedRows,
-                                      const int8_t* activations,int32_t* output) {
-    if(!packedRows||!activations||!output)return;
+                                      const int8_t* activations,size_t rowCount,int32_t* output) {
+    if(!packedRows||!activations||!output||rowCount==0||rowCount>4)return;
 #if defined(__aarch64__) && defined(__ARM_FEATURE_DOTPROD)
     // Four output rows consume the same activation vectors. Load each
     // 16-byte activation slice once, then accumulate all four rows.
@@ -169,7 +169,7 @@ extern "C" void lamer_dot_q4_block4(const uint8_t* const* packedRows,
         for(unsigned offset=0;offset<32;offset+=16) {
             const int8x16_t aEven=vld1q_s8(evenInput+offset);
             const int8x16_t aOdd=vld1q_s8(oddInput+offset);
-            for(unsigned row=0;row<4;++row) {
+            for(size_t row=0;row<rowCount;++row) {
                 const uint8x16_t raw=vld1q_u8(packedRows[row]+pair*32U+offset);
                 const uint8x16_t low=vandq_u8(raw,mask);
                 const uint8x16_t high=vshrq_n_u8(raw,4);
@@ -177,13 +177,13 @@ extern "C" void lamer_dot_q4_block4(const uint8_t* const* packedRows,
                 odd[row]=vdotq_s32(odd[row],vreinterpretq_s8_u8(high),aOdd);
             }
         }
-        for(unsigned row=0;row<4;++row) {
+        for(size_t row=0;row<rowCount;++row) {
             output[row*8U+pair*2U]=vaddvq_s32(even[row]);
             output[row*8U+pair*2U+1U]=vaddvq_s32(odd[row]);
         }
     }
 #else
-    for(unsigned row=0;row<4;++row)
+    for(size_t row=0;row<rowCount;++row)
         lamer_dot_q4_block(packedRows[row],activations,output+row*8U);
 #endif
 }
