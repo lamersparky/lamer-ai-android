@@ -27,6 +27,12 @@
 #if defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
+#if defined(__x86_64__)
+struct X86FloatFeatures { bool avx2Fma=false; bool f16c=false; };
+const X86FloatFeatures& x86FloatFeatures();
+extern "C" float lamer_dot_f32_avx2(const float*,const float*,size_t);
+extern "C" void lamer_axpy_f32_avx2(float*,const float*,float,size_t);
+#endif
 extern "C" float lamer_dot_f32_avx2(const float*,const float*,size_t);
 extern "C" float lamer_dot_f16_avx2(const uint8_t*,const float*,size_t);
 
@@ -91,6 +97,9 @@ void norm(const std::vector<float>&x,const Tensor&w,float eps,std::vector<float>
     }
 }
 float dotFloat(const float *a,const float *b,size_t n){
+#if defined(__x86_64__)
+    if(x86FloatFeatures().avx2Fma)return lamer_dot_f32_avx2(a,b,n);
+#endif
 #if defined(__aarch64__) && defined(__ARM_NEON)
     float32x4_t a0=vdupq_n_f32(0),a1=vdupq_n_f32(0),a2=vdupq_n_f32(0),a3=vdupq_n_f32(0);
     size_t i=0;
@@ -110,7 +119,6 @@ float dotFloat(const float *a,const float *b,size_t n){
 #endif
 }
 #if defined(__x86_64__)
-struct X86FloatFeatures { bool avx2Fma=false; bool f16c=false; };
 const X86FloatFeatures& x86FloatFeatures() {
     static const X86FloatFeatures features=[] {
         X86FloatFeatures result;
@@ -274,6 +282,15 @@ void makeRopeAngles(uint32_t d,uint32_t pos,float theta,std::vector<float>&cosin
 void rope(std::vector<float>&x,uint32_t heads,uint32_t d,const std::vector<float>&cosine,const std::vector<float>&sine){
     for(uint32_t h=0;h<heads;++h)for(uint32_t i=0;i<d/2;++i){size_t p=size_t(h)*d+size_t(i)*2;float c=cosine[i],s=sine[i],u=x[p],v=x[p+1];x[p]=u*c-v*s;x[p+1]=u*s+v*c;}
 }
+void addScaled(std::vector<float>&dst,const float*src,float scale,size_t count) {
+#if defined(__x86_64__)
+    if(x86FloatFeatures().avx2Fma) {
+        lamer_axpy_f32_avx2(dst.data(),src,scale,count);
+        return;
+    }
+#endif
+    for(size_t i=0;i<count;++i)dst[i]=std::fma(scale,src[i],dst[i]);
+}
 std::string promptFor(const std::vector<std::string>&r,const std::vector<std::string>&c){
     std::string p;for(size_t i=0;i<r.size();++i)p+="<|"+r[i]+"|>\n"+c[i]+"\n";return p+"<|assistant|>\n";
 }
@@ -422,6 +439,12 @@ struct InferenceEngine::Impl {
                         vst1q_f32(att.data()+qb+d,accum);
                     }
                     for(;d<headDim;++d)att[qb+d]=std::fma(prob,values[cp+d],att[qb+d]);
+                }
+#elif defined(__x86_64__)
+                for(uint32_t past=0;past<=pos;++past){
+                    const float prob=scores[past]/den;
+                    const uint64_t cp=base+uint64_t(past)*kvHeads*headDim+kb;
+                    addScaled(att.data()+qb,values.data()+cp,prob,headDim);
                 }
 #else
                 for(uint32_t past=0;past<=pos;++past){
