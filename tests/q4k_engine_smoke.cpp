@@ -40,10 +40,23 @@ int main(){
    }
    tensors.push_back(std::move(t));
   };
+  auto addQ6K=[&](const std::string& name,std::vector<uint64_t> dims){
+   Tensor t;t.name=name;t.dims=std::move(dims);t.type=3;
+   const size_t count=size_t(elements(t.dims)/256U);
+   t.bytes.resize(count*210U,0);
+   for(size_t b=0;b<count;++b){
+    uint8_t* block=t.bytes.data()+b*210U;
+    for(unsigned i=0;i<128;++i)block[i]=0x11;
+    for(unsigned i=128;i<192;++i)block[i]=0x55;
+    for(unsigned i=192;i<208;++i)block[i]=1;
+    block[208]=0x00;block[209]=0x3c;
+   }
+   tensors.push_back(std::move(t));
+  };
   addF32("token_embd.weight",{V,H});addF32("output.weight",{V,H});addF32("output_norm.weight",{H});
   addF32("layers.0.attn_norm.weight",{H});
   addQ4K("layers.0.attn_q.weight",{H,H});
-  addF32("layers.0.attn_k.weight",{H,H});addF32("layers.0.attn_v.weight",{H,H});
+  addQ6K("layers.0.attn_k.weight",{H,H});addF32("layers.0.attn_v.weight",{H,H});
   addF32("layers.0.attn_output.weight",{H,H});addF32("layers.0.ffn_norm.weight",{H});
   addF32("layers.0.ffn_gate.weight",{F,H});addF32("layers.0.ffn_up.weight",{F,H});addF32("layers.0.ffn_down.weight",{H,F});
   addF32("output.bias",{V});tensors.back().f32[256]=10.0f;
@@ -64,7 +77,7 @@ int main(){
    [&](const std::string& piece){output+=piece;return true;},error);
   engine.unloadModel();std::remove(path.c_str());
   if(!ok||output!="OK"){std::cerr<<"FAIL Q4_K model generation: "<<(error.empty()?output:error)<<"\n";return 1;}
-  std::cout<<"PASS LAMER-LM parser, memory-mapped Q4_K tensor, quantized matvec and generation\n";
+  std::cout<<"PASS LAMER-LM parser, memory-mapped Q4_K/Q6_K tensors, quantized matvec and generation\n";
   return 0;
  }catch(const std::exception& e){std::remove(path.c_str());std::cerr<<"FAIL Q4_K engine smoke: "<<e.what()<<"\n";return 1;}
 }
