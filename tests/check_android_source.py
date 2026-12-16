@@ -50,7 +50,7 @@ checks = {
     ),
     "Mobile context presets stay within the runtime limit": (
         "setOf(2048, 4096, 8192, 16384, 32768)" in models
-        and "intArrayOf(2048, 4096, 8192, 16384, 32768)" in activity
+        and "intArrayOf(2048,4096,8192,16384,32768)" in activity.replace(" ", "")
     ),
     "Chat transcript persists in SQLite": (
         "SQLiteOpenHelper" in store and "CREATE TABLE messages" in store
