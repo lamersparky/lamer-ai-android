@@ -55,6 +55,12 @@ int main(){try{
   activations[i]=std::sin(float(i)*0.071f)*1.7f+std::cos(float(i)*0.019f)*0.3f;
  std::vector<int8_t> q8;std::vector<float> q8Scales;std::vector<int16_t> q8Sums;
  quantizeQ8K(activations.data(),activations.size(),q8,q8Scales,q8Sums);
+ check(q8Sums.size()==16,"Q8_K precomputes 16-value activation sums");
+ for(size_t group=0;group<16;++group) {
+  int32_t expectedSum=0;
+  for(size_t i=0;i<16;++i)expectedSum+=q8[group*16U+i];
+  check(q8Sums[group]==expectedSum,"Q8_K 16-value activation sum accuracy");
+ }
  const float q4Reference=q4kDot(block.data(),activations.data(),activations.size());
  const float q4Integer=q4kDotQ8K(block.data(),q8.data(),q8Scales.data(),q8Sums.data(),activations.size());
  check(std::fabs(q4Integer-q4Reference)<0.025f*std::fabs(q4Reference)+0.01f,"Q4_K Q8_K integer dot accuracy");
