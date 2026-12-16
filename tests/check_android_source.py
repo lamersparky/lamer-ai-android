@@ -93,7 +93,7 @@ checks = {
         and "Prefill " in engine_core and "Decode " in engine_core
     ),
     "CPU matrix-vector work can use persistent row workers": (
-        "parallelFor(rows,calculate)" in engine_core
+        "parallelFor(offsets[count],calculate)" in engine_core
         and "CpuPool" in engine_core
         and (ROOT / "app/src/main/cpp/cpu_pool.hpp").is_file()
     ),
@@ -128,6 +128,11 @@ checks = {
     "QKV and FFN projection groups share worker-pool dispatches": (
         "void mvBatch(" in engine_core and "mvBatch(qkvWeights,qkvOutputs,3" in engine_core
         and "mvBatch(ffnWeights,ffnOutputs,2" in engine_core
+    ),
+    "Prompt prefill skips discarded vocabulary logits": (
+        "bool produceLogits=true" in engine_core
+        and "if(!produceLogits){logits.clear();return true;}" in engine_core
+        and "i+1==ids.size()" in engine_core
     ),
     "Prompt prefill skips discarded vocabulary logits": (
         "bool produceLogits=true" in engine_core
