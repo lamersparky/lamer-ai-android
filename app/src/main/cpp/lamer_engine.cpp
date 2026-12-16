@@ -159,19 +159,33 @@ float dotF16Weights(const uint8_t* weights,const float* input,size_t n){
     return sum;
 #endif
 }
-void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y,CpuPool*pool=nullptr){
+struct Q8Scratch {
+    std::vector<int8_t> values;
+    std::vector<float> scales;
+    std::vector<int16_t> sums;
+    size_t valueCount=0;
+    void prepare(const std::vector<float>& input) {
+        quant::quantizeQ8K(input.data(),input.size(),values,scales,sums);
+        valueCount=input.size();
+    }
+};
+bool isKQuant(const Tensor& w) { return w.type==2||w.type==3; }
+void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y,
+        CpuPool*pool=nullptr,const Q8Scratch*prepared=nullptr){
     const size_t rows=size_t(w.dims[0]),cols=size_t(w.dims[1]);y.assign(rows,0.0f);
     const size_t q4RowBytes=w.type==2?quant::q4kByteCount(cols):0;
     const size_t q6RowBytes=w.type==3?quant::q6kByteCount(cols):0;
-    std::vector<int8_t> q8;
-    std::vector<float> q8Scales;
-    std::vector<int16_t> q8Sums;
-    if(w.type==2||w.type==3)
-        quant::quantizeQ8K(x.data(),cols,q8,q8Scales,q8Sums);
+    Q8Scratch local;
+    const Q8Scratch* q8=prepared;
+    if(isKQuant(w)) {
+        if(!q8) { local.prepare(x); q8=&local; }
+        if(q8->valueCount!=cols)
+            throw std::invalid_argument("Prepared Q8_K activation has the wrong width.");
+    }
     const auto calculate=[&](size_t r){
         if(w.type==0)y[r]=dotF32Weights(w.raw()+r*cols*4,x.data(),cols);
-        else if(w.type==2)y[r]=quant::q4kDotQ8K(w.raw()+r*q4RowBytes,q8.data(),q8Scales.data(),q8Sums.data(),cols);
-        else if(w.type==3)y[r]=quant::q6kDotQ8K(w.raw()+r*q6RowBytes,q8.data(),q8Scales.data(),q8Sums.data(),cols);
+        else if(w.type==2)y[r]=quant::q4kDotQ8K(w.raw()+r*q4RowBytes,q8->values.data(),q8->scales.data(),q8->sums.data(),cols);
+        else if(w.type==3)y[r]=quant::q6kDotQ8K(w.raw()+r*q6RowBytes,q8->values.data(),q8->scales.data(),q8->sums.data(),cols);
         else y[r]=dotF16Weights(w.raw()+r*cols*2,x.data(),cols);
     };
     if(pool)pool->parallelFor(rows,calculate);else for(size_t r=0;r<rows;++r)calculate(r);
@@ -200,6 +214,10 @@ struct InferenceEngine::Impl {
     std::vector<LayerWeights> layerWeights;
     std::unique_ptr<CpuPool> cpuPool;
     const Tensor *tokenEmbedding=nullptr,*outputWeight=nullptr,*outputNorm=nullptr,*outputBias=nullptr;
+    struct Workspace {
+        std::vector<float> x,n,q,k,v,att,scores,proj,gate,up,cosine,sine;
+        Q8Scratch q8;
+    } workspace;
     std::vector<float> keys,values;
     const Tensor* t(const std::string&n)const{auto i=weights.find(n);return i==weights.end()?nullptr:&i->second;}
     void bindTensors(){
@@ -280,15 +298,25 @@ struct InferenceEngine::Impl {
     }
     bool step(uint32_t token,uint32_t pos,std::vector<float>&logits,std::atomic<bool>&cancel,std::string&e){
         if(pos>=uint32_t(context)){e="Context window exhausted.";return false;}
-        std::vector<float>x(hidden);const Tensor&emb=*tokenEmbedding;const size_t embBase=size_t(token)*hidden;
+        auto& x=workspace.x; x.resize(hidden);
+        const Tensor&emb=*tokenEmbedding;const size_t embBase=size_t(token)*hidden;
         for(uint32_t i=0;i<hidden;++i)x[i]=emb.get(embBase+i);
         const uint32_t group=heads/kvHeads;const float scale=1/std::sqrt(float(headDim));
-        std::vector<float>n,q,k,v,att,scores,proj,gate,up,cosine,sine;
+        auto& n=workspace.n; auto& q=workspace.q; auto& k=workspace.k; auto& v=workspace.v;
+        auto& att=workspace.att; auto& scores=workspace.scores; auto& proj=workspace.proj;
+        auto& gate=workspace.gate; auto& up=workspace.up;
+        auto& cosine=workspace.cosine; auto& sine=workspace.sine;
+        Q8Scratch& q8=workspace.q8;
         makeRopeAngles(headDim,pos,theta,cosine,sine);
         for(uint32_t l=0;l<layers;++l){
             if(cancel.load()){e="Generation cancelled.";return false;}
             const LayerWeights &w=layerWeights[l];
-            norm(x,*w.attnNorm,eps,n);mv(*w.q,n,q,cpuPool.get());mv(*w.k,n,k,cpuPool.get());mv(*w.v,n,v,cpuPool.get());
+            norm(x,*w.attnNorm,eps,n);
+            const bool qkvQuant=isKQuant(*w.q)||isKQuant(*w.k)||isKQuant(*w.v);
+            if(qkvQuant)q8.prepare(n);
+            mv(*w.q,n,q,cpuPool.get(),isKQuant(*w.q)?&q8:nullptr);
+            mv(*w.k,n,k,cpuPool.get(),isKQuant(*w.k)?&q8:nullptr);
+            mv(*w.v,n,v,cpuPool.get(),isKQuant(*w.v)?&q8:nullptr);
             rope(q,heads,headDim,cosine,sine);rope(k,kvHeads,headDim,cosine,sine);
             const uint64_t base=uint64_t(l)*context*kvHeads*headDim;
             const uint64_t at=base+uint64_t(pos)*kvHeads*headDim;
@@ -327,12 +355,20 @@ struct InferenceEngine::Impl {
                 }
 #endif
             }
-            mv(*w.attnOut,att,proj,cpuPool.get());add(x,proj);norm(x,*w.ffnNorm,eps,n);
-            mv(*w.ffnGate,n,gate,cpuPool.get());mv(*w.ffnUp,n,up,cpuPool.get());
+            if(isKQuant(*w.attnOut))q8.prepare(att);
+            mv(*w.attnOut,att,proj,cpuPool.get(),isKQuant(*w.attnOut)?&q8:nullptr);
+            add(x,proj);norm(x,*w.ffnNorm,eps,n);
+            const bool ffnQuant=isKQuant(*w.ffnGate)||isKQuant(*w.ffnUp);
+            if(ffnQuant)q8.prepare(n);
+            mv(*w.ffnGate,n,gate,cpuPool.get(),isKQuant(*w.ffnGate)?&q8:nullptr);
+            mv(*w.ffnUp,n,up,cpuPool.get(),isKQuant(*w.ffnUp)?&q8:nullptr);
             for(size_t j=0;j<gate.size();++j){const float z=gate[j];gate[j]=(z/(1.0f+std::exp(-z)))*up[j];}
-            mv(*w.ffnDown,gate,proj,cpuPool.get());add(x,proj);
+            if(isKQuant(*w.ffnDown))q8.prepare(gate);
+            mv(*w.ffnDown,gate,proj,cpuPool.get(),isKQuant(*w.ffnDown)?&q8:nullptr);add(x,proj);
         }
-        norm(x,*outputNorm,eps,n);mv(*outputWeight,n,logits,cpuPool.get());
+        norm(x,*outputNorm,eps,n);
+        if(isKQuant(*outputWeight))q8.prepare(n);
+        mv(*outputWeight,n,logits,cpuPool.get(),isKQuant(*outputWeight)?&q8:nullptr);
         if(outputBias)for(uint32_t i=0;i<vocabN;++i)logits[i]+=outputBias->get(i);
         return true;
     }
