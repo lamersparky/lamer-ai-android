@@ -3,11 +3,15 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#if defined(__ANDROID__) && defined(__aarch64__)
+#include <sys/auxv.h>
+#endif
 #if defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
 
 namespace lamer::quant {
+extern "C" int32_t lamer_dotprod_i8(const int8_t*,const int8_t*,size_t);
 namespace {
 float halfToFloat(const uint8_t* p) {
  uint16_t h=0;std::memcpy(&h,p,sizeof(h));
@@ -177,7 +181,21 @@ float q6kDot(const uint8_t* blocks,const float* x,size_t n) {
 }
 
 namespace {
+bool hasArmDotProd() {
+#if defined(__ANDROID__) && defined(__aarch64__)
+#ifndef HWCAP_ASIMDDP
+#define HWCAP_ASIMDDP (1UL << 20)
+#endif
+ static const bool available=(getauxval(AT_HWCAP)&HWCAP_ASIMDDP)!=0;
+ return available;
+#else
+ return false;
+#endif
+}
 int32_t dotI8(const int8_t* a,const int8_t* b,size_t n) {
+#if defined(__ANDROID__) && defined(__aarch64__)
+ if(hasArmDotProd())return lamer_dotprod_i8(a,b,n);
+#endif
 #if defined(__ARM_FEATURE_DOTPROD)
  int32x4_t accum=vdupq_n_s32(0);
  size_t i=0;
