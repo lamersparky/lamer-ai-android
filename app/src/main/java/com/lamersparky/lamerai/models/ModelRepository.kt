@@ -40,12 +40,9 @@ class ModelRepository(private val context: Context) {
         }
 
         val safeName = normalizedName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val stem = safeName.substringBeforeLast('.', safeName)
-        var target = File(directory, safeName)
-        var duplicate = 2
-        while (target.exists()) {
-            target = File(directory, "$stem-$duplicate.$extension")
-            duplicate++
+        val target = File(directory, safeName)
+        require(!target.exists()) {
+            "${target.name} is already imported. Choose it from Models instead; existing model files are never overwritten."
         }
 
         val expectedSize = context.contentResolver.query(
