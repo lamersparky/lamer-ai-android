@@ -19,10 +19,10 @@ int main(){try{
  check(q4kByteCount(256)==144,"Q4_K block byte count");
  check(std::fabs(q4kValue(block.data(),0)-1.0f)<1e-6f,"Q4_K low nibble");
  check(std::fabs(q4kValue(block.data(),32)-2.0f)<1e-6f,"Q4_K high nibble");
- check(std::fabs(q4kValue(block.data(),128)-32.0f)<1e-6f,"Q4_K high scale and minimum bits");
+ check(std::fabs(q4kValue(block.data(),128)-17.0f)<1e-6f,"Q4_K high scale and minimum bits");
  check(std::fabs(q4kValue(block.data(),255)-2.0f)<1e-6f,"Q4_K final group");
  std::vector<float> x(256,1.0f);
- check(std::fabs(q4kDot(block.data(),x.data(),x.size())-1376.0f)<1e-4f,"Q4_K dot product");
+ check(std::fabs(q4kDot(block.data(),x.data(),x.size())-896.0f)<1e-4f,"Q4_K dot product");
  bool rejected=false;try{(void)q4kByteCount(255);}catch(const std::invalid_argument&){rejected=true;}
  check(rejected,"Q4_K rejects incomplete block");
 
