@@ -272,7 +272,7 @@ void quantizeQ8K(const float* input,size_t n,std::vector<int8_t>& q8,
  if(!input||!n||n%Q4K_BLOCK_VALUES)
   throw std::invalid_argument("Q8_K input must be a non-empty multiple of 256 values");
  const size_t blocks=n/Q4K_BLOCK_VALUES;
- q8.resize(n);scales.resize(blocks);sums.assign(blocks*8U,0);
+ q8.resize(n);scales.resize(blocks);sums.assign(blocks*16U,0);
  for(size_t b=0;b<blocks;++b) {
   float maxAbs=0;
   for(size_t i=0;i<Q4K_BLOCK_VALUES;++i) {
@@ -285,7 +285,7 @@ void quantizeQ8K(const float* input,size_t n,std::vector<int8_t>& q8,
    const float value=input[b*Q4K_BLOCK_VALUES+i];
    const int q=d>0?std::max(-127,std::min(127,int(std::round(value/d)))):0;
    q8[b*Q4K_BLOCK_VALUES+i]=int8_t(q);
-   sums[b*8U+i/32U]=int16_t(int(sums[b*8U+i/32U])+q);
+   sums[b*16U+i/16U]=int16_t(int(sums[b*16U+i/16U])+q);
   }
  }
 }
@@ -300,7 +300,7 @@ float q4kDotQ8K(const uint8_t* weights,const int8_t* q8,const float* blockScales
    unsigned sc=0,mn=0;scaleMin(b+4,group,sc,mn);
    const uint8_t* row=packed+(group/2U)*32U;
    const int32_t dot=dotQ4Group(row,activations+group*32U,(group&1U)!=0);
-   const int32_t sumQ=groupSums[block*8U+group];
+   const int32_t sumQ=int32_t(groupSums[block*16U+group*2U])+int32_t(groupSums[block*16U+group*2U+1U]);
    result=std::fma(d*d8*float(sc),float(dot),result);
    result=std::fma(-dmin*d8*float(mn),float(sumQ),result);
   }
@@ -328,8 +328,7 @@ float q6kDotQ8K(const uint8_t* weights,const int8_t* q8,const float* blockScales
      const int8_t* activations=q8+offset+subgroup*16U;
      const int32_t unsignedDot=dotQ6UnsignedSubgroup(
          lowValues,highValues,lowShift,highShift,activations);
-     int32_t activationSum=0;
-     for(unsigned lane=0;lane<16;++lane)activationSum+=activations[lane];
+     const int32_t activationSum=groupSums[block*16U+group*2U+subgroup];
      const int32_t dot=unsignedDot-32*activationSum;
      const int scale=scales[segment*2U+subgroup];
      result=std::fma(d*d8*float(scale),float(dot),result);
