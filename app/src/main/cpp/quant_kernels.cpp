@@ -15,6 +15,8 @@
 
 namespace lamer::quant {
 extern "C" int32_t lamer_dotprod_i8(const int8_t*,const int8_t*,size_t);
+extern "C" int32_t lamer_dot_q4_group(const uint8_t*,const int8_t*,bool);
+extern "C" int32_t lamer_dot_q6_subgroup(const uint8_t*,const uint8_t*,unsigned,unsigned,const int8_t*);
 namespace {
 float halfToFloat(const uint8_t* p) {
  uint16_t h=0;std::memcpy(&h,p,sizeof(h));
@@ -235,6 +237,31 @@ int32_t dotI8(const int8_t* a,const int8_t* b,size_t n) {
  int32_t sum=0;for(size_t i=0;i<n;++i)sum+=int32_t(a[i])*int32_t(b[i]);return sum;
 #endif
 }
+int32_t dotQ4Group(const uint8_t* packed,const int8_t* activations,bool high) {
+#if defined(__ANDROID__) && defined(__aarch64__)
+ if(hasArmDotProd())return lamer_dot_q4_group(packed,activations,high);
+#endif
+#if defined(__x86_64__)
+ if(hasX86Avx2())return lamer_dot_q4_group(packed,activations,high);
+#endif
+ int8_t q[32];
+ for(unsigned i=0;i<32;++i)q[i]=int8_t(high?(packed[i]>>4):(packed[i]&15U));
+ return dotI8(q,activations,32);
+}
+int32_t dotQ6UnsignedSubgroup(const uint8_t* low,const uint8_t* high,
+                              unsigned lowShift,unsigned highShift,
+                              const int8_t* activations) {
+#if defined(__ANDROID__) && defined(__aarch64__)
+ if(hasArmDotProd())return lamer_dot_q6_subgroup(low,high,lowShift,highShift,activations);
+#endif
+#if defined(__x86_64__)
+ if(hasX86Avx2())return lamer_dot_q6_subgroup(low,high,lowShift,highShift,activations);
+#endif
+ int8_t q[16];
+ for(unsigned i=0;i<16;++i)
+  q[i]=int8_t(((low[i]>>lowShift)&15U)|(((high[i]>>highShift)&3U)<<4));
+ return dotI8(q,activations,16);
+}
 void checkQ8Inputs(const uint8_t* weights,const int8_t* q8,const float* scales,const int16_t* sums,size_t n) {
  if(!weights||!q8||!scales||!sums||!n||n%Q4K_BLOCK_VALUES)
   throw std::invalid_argument("K-quant Q8_K dot requires valid pointers and a multiple of 256 values");
@@ -271,10 +298,8 @@ float q4kDotQ8K(const uint8_t* weights,const int8_t* q8,const float* blockScales
   const uint8_t* packed=b+16;const int8_t* activations=q8+block*Q4K_BLOCK_VALUES;
   for(unsigned group=0;group<8;++group) {
    unsigned sc=0,mn=0;scaleMin(b+4,group,sc,mn);
-   int8_t qValues[32];
    const uint8_t* row=packed+(group/2U)*32U;
-   for(unsigned j=0;j<32;++j)qValues[j]=int8_t((group&1U)?(row[j]>>4):(row[j]&15U));
-   const int32_t dot=dotI8(qValues,activations+group*32U,32);
+   const int32_t dot=dotQ4Group(row,activations+group*32U,(group&1U)!=0);
    const int32_t sumQ=groupSums[block*8U+group];
    result=std::fma(d*d8*float(sc),float(dot),result);
    result=std::fma(-dmin*d8*float(mn),float(sumQ),result);
@@ -298,14 +323,14 @@ float q6kDotQ8K(const uint8_t* weights,const int8_t* q8,const float* blockScales
     const unsigned group=halfBlock*4U+segment;
     const size_t offset=block*Q4K_BLOCK_VALUES+group*32U;
     for(unsigned subgroup=0;subgroup<2;++subgroup) {
-     int8_t qValues[16];
-     for(unsigned lane=0;lane<16;++lane) {
-      const unsigned index=subgroup*16U+lane;
-      const unsigned lo=(low[index]>>lowShift)&15U;
-      const unsigned hi=(qh[index]>>highShift)&3U;
-      qValues[lane]=int8_t(int(lo|(hi<<4))-32);
-     }
-     const int32_t dot=dotI8(qValues,q8+offset+subgroup*16U,16);
+     const uint8_t* lowValues=low+subgroup*16U;
+     const uint8_t* highValues=qh+subgroup*16U;
+     const int8_t* activations=q8+offset+subgroup*16U;
+     const int32_t unsignedDot=dotQ6UnsignedSubgroup(
+         lowValues,highValues,lowShift,highShift,activations);
+     int32_t activationSum=0;
+     for(unsigned lane=0;lane<16;++lane)activationSum+=activations[lane];
+     const int32_t dot=unsignedDot-32*activationSum;
      const int scale=scales[segment*2U+subgroup];
      result=std::fma(d*d8*float(scale),float(dot),result);
     }
