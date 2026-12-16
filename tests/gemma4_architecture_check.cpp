@@ -15,8 +15,8 @@ int main(){try{
  check(E2BProfile::layer(34).rotaryDim==128,"global partial RoPE");
  check(E2BProfile::attentionBegin(0,700)==189,"512-token local window");
  check(E2BProfile::attentionBegin(4,700)==0,"global attention window");
- std::vector<float> y;rmsNorm({3,4},{1,1},1e-6f,y);check(near(y[0],.6f)&&near(y[1],.8f),"RMSNorm");
- std::vector<float> q={3,4};qkNorm(q,1,2,{1,1},1e-6f);check(near(q[0],.6f)&&near(q[1],.8f),"QK norm");
+ const float rms=std::sqrt(12.5f+1.0e-6f);std::vector<float> y;rmsNorm({3,4},{1,1},1e-6f,y);check(near(y[0],3.0f/rms)&&near(y[1],4.0f/rms),"RMSNorm");
+ std::vector<float> q={3,4};qkNorm(q,1,2,{1,1},1e-6f);check(near(q[0],3.0f/rms)&&near(q[1],4.0f/rms),"QK norm");
  std::vector<float> r={1,0,7,9};applyRope(r,1,4,2,1,10000);check(near(r[0],std::cos(1.f))&&near(r[1],std::sin(1.f))&&r[2]==7&&r[3]==9,"partial RoPE");
  std::vector<float> g;geGlu({0,1},{2,3},g);check(near(g[0],0)&&g[1]>2.5f,"GeGLU");
  std::vector<float> residual={1,2};addResidual(residual,{3,4});applySkipScale(residual,.5f);check(near(residual[0],2)&&near(residual[1],3),"residual and skip scale");
