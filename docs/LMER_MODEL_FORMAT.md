@@ -1,12 +1,12 @@
 # LAMER-LM v1 model package
 
-LAMER-LM v1 is the first model container for the in-tree Android inference engine. It is a LAMER-owned format, not a renamed GGUF file.
+LAMER-LM v1 is the model container for the in-tree Android inference engine. It is a LAMER-owned format, not a renamed GGUF file. This specification describes only the .lmodel path. The Android app also has a separate embedded GGUF backend; import a real .gguf file to use that path.
 
 ## Supported network
 
 Version 1 supports a dense decoder-only Transformer with token embeddings, pre-normalized causal self-attention, grouped-query attention, RoPE, RMSNorm, SwiGLU feed-forward layers, a final RMSNorm, and an untied output projection. Sampling is greedy.
 
-It does not currently implement MoE, sliding-window attention, Gemma-specific query/key normalization, multimodal encoders, speculative decoding, or BPE/SentencePiece tokenization. It is therefore **not yet a Gemma 4 or general GGUF loader**.
+It does not currently implement MoE, sliding-window attention, Gemma-specific query/key normalization, multimodal encoders, speculative decoding, or BPE/SentencePiece tokenization. The LAMER-LM v1 engine is therefore **not a Gemma 4 or general GGUF loader**. GGUF files are handled separately by the Android APK's embedded llama.cpp backend.
 
 ## Binary layout
 
@@ -64,4 +64,4 @@ Each supplied message is formatted as `<|ROLE|>\nmessage\n`; the generation pref
 
 The native tree now contains a separately tested Gemma 4 E2B text-architecture profile and scalar kernel primitives. The profile encodes the official 35-layer pattern (four 512-token sliding layers followed by one global layer), 256-dimensional local heads, 512-dimensional global heads, 25% global p-RoPE, 20 shared-KV consumer layers, 6,144/12,288 GeGLU widths, Q/K RMS normalization, residual scaling, and final 30.0 logit soft-capping.
 
-This is an architecture foundation and test target, **not yet a Gemma 4 checkpoint loader**. The active LAMER-LM v1 loader still only loads the original dense format. Gemma 4 E2B also requires its tokenizer v4, per-layer embedding tables and projections, model-specific pre/post norms, real checkpoint tensor mapping, and a converter. No GGUF or Hugging Face checkpoint is loadable in this stage. Vision and audio encoders are explicitly out of scope for this text-only milestone.
+This is an architecture foundation and test target for the in-tree LAMER-LM engine, **not a Gemma 4 checkpoint loader**. The LAMER-LM v1 loader still only loads the original dense format. The Android APK separately embeds llama.cpp for GGUF loading; compatibility with Gemma 4 E2B depends on the pinned upstream runtime revision and the exact GGUF checkpoint. A successful compile does not replace a real-device load and generation test. Vision and audio encoders are explicitly out of scope for this text-only milestone.
