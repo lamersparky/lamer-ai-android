@@ -66,7 +66,7 @@ int main(){
   for(const auto& token:vocab)ws(o,token);
   for(const auto& t:tensors){
    ws(o,t.name);w32(o,t.type);w32(o,uint32_t(t.dims.size()));for(uint64_t d:t.dims)w64(o,d);
-   if(t.type==2){w64(o,t.bytes.size());o.write(reinterpret_cast<const char*>(t.bytes.data()),std::streamsize(t.bytes.size()));}
+   if(t.type==2||t.type==3){w64(o,t.bytes.size());o.write(reinterpret_cast<const char*>(t.bytes.data()),std::streamsize(t.bytes.size()));}
    else {w64(o,t.f32.size()*4U);for(float value:t.f32)wf(o,value);}
   }
   o.close();
