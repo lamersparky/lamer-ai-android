@@ -159,6 +159,12 @@ checks = {
         "struct Workspace" in engine_core and "workspace.x" in engine_core
         and "workspace.scores" in engine_core and "workspace.q8" in engine_core
     ),
+    "Q4_K batches four output rows around one shared Q8_K activation vector": (
+        "q4kDotQ8K4" in read("app/src/main/cpp/quant_kernels.hpp")
+        and "lamer_dot_q4_block4" in read("app/src/main/cpp/quant_dotprod.cpp")
+        and "parallelFor(q4Groups[count],calculateGroup)" in engine_core
+        and "vdotq_s32" in read("app/src/main/cpp/quant_dotprod.cpp")
+    ),
     "QKV and FFN projection groups share worker-pool dispatches": (
         "void mvBatch(" in engine_core and "mvBatch(qkvWeights,qkvOutputs,3" in engine_core
         and "mvBatch(ffnWeights,ffnOutputs,2" in engine_core
