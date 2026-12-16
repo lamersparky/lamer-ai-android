@@ -31,10 +31,9 @@
 struct X86FloatFeatures { bool avx2Fma=false; bool f16c=false; };
 const X86FloatFeatures& x86FloatFeatures();
 extern "C" float lamer_dot_f32_avx2(const float*,const float*,size_t);
+extern "C" float lamer_dot_f16_avx2(const uint8_t*,const float*,size_t);
 extern "C" void lamer_axpy_f32_avx2(float*,const float*,float,size_t);
 #endif
-extern "C" float lamer_dot_f32_avx2(const float*,const float*,size_t);
-extern "C" float lamer_dot_f16_avx2(const uint8_t*,const float*,size_t);
 
 namespace lamer {
 namespace {
