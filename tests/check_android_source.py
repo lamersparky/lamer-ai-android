@@ -125,6 +125,10 @@ checks = {
         "struct Workspace" in engine_core and "workspace.x" in engine_core
         and "workspace.scores" in engine_core and "workspace.q8" in engine_core
     ),
+    "QKV and FFN projection groups share worker-pool dispatches": (
+        "void mvBatch(" in engine_core and "mvBatch(qkvWeights,qkvOutputs,3" in engine_core
+        and "mvBatch(ffnWeights,ffnOutputs,2" in engine_core
+    ),
     "Q4_K low-bit tensor kernels are built and tested": (
         "quant_kernels.cpp" in cmake and "q4kDot" in engine_core and "q6kDot" in engine_core
         and "tests/quantization_check.cpp" in read("tests/run-native-checks.sh")
