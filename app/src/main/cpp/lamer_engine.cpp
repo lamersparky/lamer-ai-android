@@ -1,4 +1,5 @@
 #include "lamer_engine.hpp"
+#include "quant_kernels.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -34,6 +35,7 @@ struct Tensor {
     uint32_t type=0; std::vector<uint64_t> dims; std::vector<uint8_t> data;
     float get(uint64_t i) const {
         if(type==0){float v;std::memcpy(&v,data.data()+i*4,4);return v;}
+        if(type==2)return quant::q4kValue(data.data(),size_t(i));
         uint16_t h;std::memcpy(&h,data.data()+i*2,2);return half(h);
     }
 };
@@ -66,6 +68,9 @@ void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y){
     if(w.type==0){
         const float *weights=reinterpret_cast<const float*>(w.data.data());
         for(size_t r=0;r<rows;++r)y[r]=dotFloat(weights+r*cols,x.data(),cols);
+    }else if(w.type==2){
+        const size_t rowBytes=quant::q4kByteCount(cols);
+        for(size_t r=0;r<rows;++r)y[r]=quant::q4kDot(w.data.data()+r*rowBytes,x.data(),cols);
     }else{
         const uint16_t *weights=reinterpret_cast<const uint16_t*>(w.data.data());
         for(size_t r=0;r<rows;++r){
@@ -130,8 +135,17 @@ struct InferenceEngine::Impl {
             if(!str(f,name,1024)||name.empty()||!u32(f,type)||!u32(f,rank)||!rank||rank>4){e="Malformed tensor descriptor.";return false;}
             Tensor x;x.type=type;uint64_t elems=1;
             for(uint32_t j=0;j<rank;++j){uint64_t d=0;if(!u64(f,d)||!d||elems>UINT64_MAX/d){e="Invalid tensor shape.";return false;}x.dims.push_back(d);elems*=d;}
-            uint64_t n=0,unit=type==0?4:(type==1?2:0);
-            if(!unit||elems>UINT64_MAX/unit||!u64(f,n)||n!=elems*unit||n>MAX_FILE-total||n>SIZE_MAX){e="Unsupported tensor data type or byte count.";return false;}
+            uint64_t n=0,expected=0;
+            if(type==0||type==1){
+                const uint64_t unit=type==0?4:2;
+                if(elems>UINT64_MAX/unit){e="Tensor byte count overflow.";return false;}
+                expected=elems*unit;
+            } else if(type==2){
+                if(elems%quant::Q4K_BLOCK_VALUES){e="Q4_K tensor element count must be a multiple of 256.";return false;}
+                if(elems/quant::Q4K_BLOCK_VALUES>UINT64_MAX/quant::Q4K_BLOCK_BYTES){e="Q4_K tensor byte count overflow.";return false;}
+                expected=(elems/quant::Q4K_BLOCK_VALUES)*quant::Q4K_BLOCK_BYTES;
+            } else {e="Unsupported tensor data type.";return false;}
+            if(!u64(f,n)||n!=expected||n>MAX_FILE-total||n>SIZE_MAX){e="Unsupported tensor payload byte count.";return false;}
             total+=n;x.data.resize(size_t(n));if(!bytes(f,x.data.data(),x.data.size())){e="Truncated tensor payload.";return false;}
             if(!weights.emplace(name,std::move(x)).second){e="Duplicate tensor name.";return false;}
         }
