@@ -1,5 +1,6 @@
 #include "lamer_engine.hpp"
 #include "quant_kernels.hpp"
+#include "cpu_pool.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -113,22 +114,19 @@ float dotF32Weights(const uint8_t *a,const float *b,size_t n){
     return sum;
 #endif
 }
-void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y){
+void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y,CpuPool*pool=nullptr){
     const size_t rows=size_t(w.dims[0]),cols=size_t(w.dims[1]);y.assign(rows,0.0f);
-    if(w.type==0){
-        const uint8_t *weights=w.raw();
-        for(size_t r=0;r<rows;++r)y[r]=dotF32Weights(weights+r*cols*4,x.data(),cols);
-    }else if(w.type==2){
-        const size_t rowBytes=quant::q4kByteCount(cols);
-        for(size_t r=0;r<rows;++r)y[r]=quant::q4kDot(w.raw()+r*rowBytes,x.data(),cols);
-    }else{
-        const uint8_t *weights=w.raw();
-        for(size_t r=0;r<rows;++r){
-            const uint8_t *row=weights+r*cols*2;float sum=0;
+    const size_t q4RowBytes=w.type==2?quant::q4kByteCount(cols):0;
+    const auto calculate=[&](size_t r){
+        if(w.type==0)y[r]=dotF32Weights(w.raw()+r*cols*4,x.data(),cols);
+        else if(w.type==2)y[r]=quant::q4kDot(w.raw()+r*q4RowBytes,x.data(),cols);
+        else {
+            const uint8_t *row=w.raw()+r*cols*2;float sum=0;
             for(size_t c=0;c<cols;++c){uint16_t bits=0;std::memcpy(&bits,row+c*2,2);sum=std::fma(half(bits),x[c],sum);}
             y[r]=sum;
         }
-    }
+    };
+    if(pool)pool->parallelFor(rows,calculate);else for(size_t r=0;r<rows;++r)calculate(r);
 }
 void add(std::vector<float>&a,const std::vector<float>&b){for(size_t i=0;i<a.size();++i)a[i]+=b[i];}
 void makeRopeAngles(uint32_t d,uint32_t pos,float theta,std::vector<float>&cosine,std::vector<float>&sine){
@@ -150,6 +148,7 @@ struct InferenceEngine::Impl {
     std::unordered_map<std::string,Tensor> weights;
     struct LayerWeights { const Tensor *attnNorm=nullptr,*q=nullptr,*k=nullptr,*v=nullptr,*attnOut=nullptr,*ffnNorm=nullptr,*ffnGate=nullptr,*ffnUp=nullptr,*ffnDown=nullptr; };
     std::vector<LayerWeights> layerWeights;
+    std::unique_ptr<CpuPool> cpuPool;
     const Tensor *tokenEmbedding=nullptr,*outputWeight=nullptr,*outputNorm=nullptr,*outputBias=nullptr;
     std::vector<float> keys,values;
     const Tensor* t(const std::string&n)const{auto i=weights.find(n);return i==weights.end()?nullptr:&i->second;}
@@ -208,6 +207,8 @@ struct InferenceEngine::Impl {
         }
         if(!buildTrie(e)||!validate(e))return false;
         bindTensors();
+        const unsigned cores=std::thread::hardware_concurrency();
+        if(cores>1)cpuPool.reset(new CpuPool(std::min(cores,4U)-1));
         uint64_t kv=uint64_t(layers)*uint64_t(ctx)*kvHeads*headDim;
         if(kv>MAX_KV/(2*sizeof(float))){e="KV cache exceeds 512 MiB. Choose a smaller context or model.";return false;}
         try{keys.assign(size_t(kv),0);values.assign(size_t(kv),0);}catch(const std::bad_alloc&){e="Not enough memory for this model's KV cache.";return false;}
@@ -230,7 +231,7 @@ struct InferenceEngine::Impl {
         for(uint32_t l=0;l<layers;++l){
             if(cancel.load()){e="Generation cancelled.";return false;}
             const LayerWeights &w=layerWeights[l];
-            norm(x,*w.attnNorm,eps,n);mv(*w.q,n,q);mv(*w.k,n,k);mv(*w.v,n,v);
+            norm(x,*w.attnNorm,eps,n);mv(*w.q,n,q,cpuPool.get());mv(*w.k,n,k,cpuPool.get());mv(*w.v,n,v,cpuPool.get());
             rope(q,heads,headDim,cosine,sine);rope(k,kvHeads,headDim,cosine,sine);
             const uint64_t base=uint64_t(l)*context*kvHeads*headDim;
             const uint64_t at=base+uint64_t(pos)*kvHeads*headDim;
@@ -254,12 +255,12 @@ struct InferenceEngine::Impl {
                     for(uint32_t d=0;d<headDim;++d)att[qb+d]+=prob*values[cp+d];
                 }
             }
-            mv(*w.attnOut,att,proj);add(x,proj);norm(x,*w.ffnNorm,eps,n);
-            mv(*w.ffnGate,n,gate);mv(*w.ffnUp,n,up);
+            mv(*w.attnOut,att,proj,cpuPool.get());add(x,proj);norm(x,*w.ffnNorm,eps,n);
+            mv(*w.ffnGate,n,gate,cpuPool.get());mv(*w.ffnUp,n,up,cpuPool.get());
             for(size_t j=0;j<gate.size();++j){const float z=gate[j];gate[j]=(z/(1.0f+std::exp(-z)))*up[j];}
-            mv(*w.ffnDown,gate,proj);add(x,proj);
+            mv(*w.ffnDown,gate,proj,cpuPool.get());add(x,proj);
         }
-        norm(x,*outputNorm,eps,n);mv(*outputWeight,n,logits);
+        norm(x,*outputNorm,eps,n);mv(*outputWeight,n,logits,cpuPool.get());
         if(outputBias)for(uint32_t i=0;i<vocabN;++i)logits[i]+=outputBias->get(i);
         return true;
     }
