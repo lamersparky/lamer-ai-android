@@ -20,11 +20,11 @@ static bool detectX86Features(bool wantF16c) {
     if(!__get_cpuid_count(7,0,&eax,&ebx,&ecx,&edx)||(ebx&(1U<<5))==0)return false;
     return !wantF16c || ((leaf1Ecx&(1U<<29))!=0);
 }
-extern "C" bool lamer_cpu_has_avx2_fma() {
+extern "C" __attribute__((target("default"))) bool lamer_cpu_has_avx2_fma() {
     static const bool available=detectX86Features(false);
     return available;
 }
-extern "C" bool lamer_cpu_has_f16c() {
+extern "C" __attribute__((target("default"))) bool lamer_cpu_has_f16c() {
     static const bool available=detectX86Features(true);
     return available;
 }
