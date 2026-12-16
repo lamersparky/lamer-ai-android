@@ -13,6 +13,7 @@ activity = read("app/src/main/java/com/lamersparky/lamerai/MainActivity.kt")
 engine_kt = read("app/src/main/java/com/lamersparky/lamerai/core/NativeEngine.kt")
 engine_cpp = read("app/src/main/cpp/native_engine.cpp")
 engine_core = read("app/src/main/cpp/lamer_engine.cpp")
+float_kernels = read("app/src/main/cpp/float_dotprod.cpp")
 cmake = read("app/src/main/cpp/CMakeLists.txt")
 gemma4 = read("app/src/main/cpp/gemma4_text.cpp")
 gemma4_header = read("app/src/main/cpp/gemma4_text.hpp")
@@ -105,6 +106,13 @@ checks = {
         "HWCAP_ASIMDDP" in read("app/src/main/cpp/quant_kernels.cpp")
         and "lamer_dotprod_i8" in read("app/src/main/cpp/quant_dotprod.cpp")
         and "-march=armv8.2-a+dotprod" in cmake
+    ),
+    "x86 F32/F16 matvec has AVX2/FMA/F16C kernels with runtime gating": (
+        "lamer_dot_f32_avx2" in engine_core and "lamer_dot_f16_avx2" in engine_core
+        and "x86FloatFeatures().avx2Fma" in engine_core
+        and "x86FloatFeatures().f16c" in engine_core
+        and "float_dotprod.cpp" in cmake
+        and "tests/float_kernel_check.cpp" in read("tests/run-native-checks.sh")
     ),
     "Q4_K and Q6_K matrix paths reuse Q8_K activation scratch and integer dots": (
         "struct Q8Scratch" in engine_core
