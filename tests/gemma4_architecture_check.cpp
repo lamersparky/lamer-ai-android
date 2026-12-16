@@ -5,7 +5,6 @@
 using namespace lamer::gemma4;
 static void check(bool x,const char* m){if(!x)throw std::runtime_error(m);}
 static bool near(float a,float b,float e=1e-4f){return std::fabs(a-b)<e;}
-static void rejects(void(*fn)(),const char* m){bool did=false;try{fn();}catch(const std::invalid_argument&){did=true;}check(did,m);}
 int main(){try{
  std::vector<uint32_t> local;check(E2BProfile::validate(&local),"profile validation");
  check(local.size()==28,"sliding layer count");check(E2BProfile::layer(4).attention==AttentionKind::Global,"layer 4 global");
