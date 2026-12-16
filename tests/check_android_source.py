@@ -77,6 +77,10 @@ checks = {
         "bindTensors()" in engine_core and "makeRopeAngles" in engine_core
         and "vfmaq_f32" in engine_core and "dotF32Weights" in engine_core
     ),
+    "RMSNorm uses the optimized vector dot reduction": (
+        "const float squareSum=dotF32Weights(" in engine_core
+        and "std::sqrt(squareSum/float(x.size())+eps)" in engine_core
+    ),
     "Native model weights are read-only memory mapped": (
         "openReadOnly" in engine_core and "MAP_PRIVATE" in engine_core
         and "const uint8_t *mapped" in engine_core
