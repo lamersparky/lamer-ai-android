@@ -315,7 +315,7 @@ bool InferenceEngine::generate(const std::vector<std::string>&roles,const std::v
         pending += impl_->vocab[id];
         size_t valid=0;while(valid<pending.size()){uint8_t c=uint8_t(pending[valid]);size_t n=(c&0xE0)==0xC0?2:((c&0xF0)==0xE0?3:((c&0xF8)==0xF0?4:1));if(valid+n>pending.size())break;for(size_t j=1;j<n;++j)if((uint8_t(pending[valid+j])&0xC0)!=0x80){e="Model emitted invalid UTF-8.";return false;}valid+=n;}
         if(valid){if(!callback(pending.substr(0,valid)))return true;pending.erase(0,valid);}
-        if(!impl_->step(id,uint32_t(ids.size())+i,logits,cancelled_,e))return false;
+        if(i+1<limit&&!impl_->step(id,uint32_t(ids.size())+i,logits,cancelled_,e))return false;
     }
     const auto decodeEnd=std::chrono::steady_clock::now();
     impl_->perf.decodeSeconds=std::chrono::duration<double>(decodeEnd-decodeStart).count();
