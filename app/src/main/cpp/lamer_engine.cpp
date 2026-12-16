@@ -226,7 +226,12 @@ struct InferenceEngine::Impl {
     }
     bool validate(std::string&e)const{
         if(vocab.size()!=vocabN||vocabN<2||hidden==0||hidden>MAX_HIDDEN||!ffn||ffn>MAX_FFN||!layers||layers>MAX_LAYERS||!heads||!kvHeads||heads%kvHeads||hidden%heads||headDim<2||headDim%2||maxCtx<2||maxCtx>MAX_CTX||(bos>=vocabN&&bos!=UINT32_MAX)||eos>=vocabN||!std::isfinite(eps)||eps<=0||!std::isfinite(theta)||theta<=1){e="Invalid model dimensions, context, or special-token IDs.";return false;}
-        auto req=[&](const std::string&n,std::initializer_list<uint64_t>d){auto x=t(n);return x&&shape(*x,d);};
+        auto req=[&](const std::string&n,std::initializer_list<uint64_t>d){
+            auto x=t(n);
+            if(!x||!shape(*x,d))return false;
+            if((x->type==2||x->type==3)&&d.size()>1&&(*d.end() % quant::Q4K_BLOCK_VALUES)!=0)return false;
+            return true;
+        };
         if(!req("token_embd.weight",{vocabN,hidden})||!req("output.weight",{vocabN,hidden})||!req("output_norm.weight",{hidden})){e="Missing embedding, output, or final norm tensor.";return false;}
         for(uint32_t i=0;i<layers;++i){std::string p="layers."+std::to_string(i)+".";if(!req(p+"attn_norm.weight",{hidden})||!req(p+"attn_q.weight",{heads*headDim,hidden})||!req(p+"attn_k.weight",{kvHeads*headDim,hidden})||!req(p+"attn_v.weight",{kvHeads*headDim,hidden})||!req(p+"attn_output.weight",{hidden,heads*headDim})||!req(p+"ffn_norm.weight",{hidden})||!req(p+"ffn_gate.weight",{ffn,hidden})||!req(p+"ffn_up.weight",{ffn,hidden})||!req(p+"ffn_down.weight",{hidden,ffn})){e="Missing or incompatible dense decoder tensors in layer "+std::to_string(i)+".";return false;}}
         auto bias=t("output.bias");if(bias&&!shape(*bias,{vocabN})){e="Invalid output.bias shape.";return false;}return true;
