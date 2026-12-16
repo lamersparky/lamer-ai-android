@@ -27,6 +27,7 @@ The 10× target is demonstrated only when the ratio is at least 10.0 on the same
 - Reusable Q8_K activation scratch. Q/K/V projections share one quantization of their common normalized input; feed-forward gate/up projections do the same.
 - Q4_K/Q6_K int8-by-int8 dot products using ARM64 NEON and runtime-dispatched SDOT, or x86-64 AVX2 when supported, with scalar fallback.
 - Persistent CPU workers for large matrix-vector output rows.
+- RMSNorm reduction reuses the optimized F32 dot kernel rather than a double-precision scalar accumulation.
 - Layer tensor pointers bound once when a model loads.
 - Per-token decoder vectors retain their capacity across decode steps, avoiding repeated allocation and release of the same scratch buffers.
 - Prompt prefill skips the output-head matrix multiplication for every prefix token; only the final prompt token computes logits for the first decode step.
