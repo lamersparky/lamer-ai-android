@@ -14,7 +14,7 @@ The Android app now contains an in-tree C++17 inference runtime. It does **not**
 
 The first implementation is a CPU-only dense decoder-only Transformer runtime. It implements model loading, a greedy longest-token tokenizer, RMSNorm, RoPE, grouped-query causal attention, SwiGLU feed-forward layers, a KV cache, greedy token selection, streaming JNI callbacks, cancellation, and unload.
 
-The runtime loads the first LAMER-owned model package format, **LAMER-LM v1 (`.lmodel`)**. Tensor payloads support F32, F16, and Q4_K; weights are memory-mapped read-only, F32 matvec uses ARM64 NEON with a portable fallback, and large output matrices can be partitioned across a persistent CPU worker pool. The format is documented in [`docs/LMER_MODEL_FORMAT.md`](docs/LMER_MODEL_FORMAT.md).
+The runtime loads the first LAMER-owned model package format, **LAMER-LM v1 (`.lmodel`)**. Tensor payloads support F32, F16, Q4_K, and Q6_K; weights are memory-mapped read-only, F32 matvec uses ARM64 NEON with a portable fallback, and large output matrices can be partitioned across a persistent CPU worker pool. The format is documented in [`docs/LMER_MODEL_FORMAT.md`](docs/LMER_MODEL_FORMAT.md).
 
 **Important compatibility limit:** This prototype is not yet compatible with GGUF files or Gemma 4. It does not yet include a converter from Hugging Face/GGUF model weights and tokenizers. The current architecture is a dense LLaMA-style decoder; Gemma-specific layer details, MoE, multimodal inputs, and Gemma 4's mobile runtime profile are not implemented. Existing `.gguf` files cannot be used by simply renaming them to `.lmodel`.
 
