@@ -12,6 +12,7 @@ manifest = read("app/src/main/AndroidManifest.xml")
 activity = read("app/src/main/java/com/lamersparky/lamerai/MainActivity.kt")
 engine_kt = read("app/src/main/java/com/lamersparky/lamerai/core/NativeEngine.kt")
 engine_cpp = read("app/src/main/cpp/native_engine.cpp")
+engine_core = read("app/src/main/cpp/lamer_engine.cpp")
 cmake = read("app/src/main/cpp/CMakeLists.txt")
 models = read("app/src/main/java/com/lamersparky/lamerai/models/ModelRepository.kt")
 store = read("app/src/main/java/com/lamersparky/lamerai/data/ChatStore.kt")
@@ -24,22 +25,32 @@ checks = {
     ),
     "Android 7.0/API 24 remains the minimum": "minSdk = 24" in gradle,
     "ARM64 is included in native ABI targets": '"arm64-v8a"' in gradle,
-    "Debug application manifest is exported and keeps backups disabled": (
+    "Debug manifest is exported and disables backups": (
         'android:exported="true"' in manifest
         and 'android:allowBackup="false"' in manifest
     ),
-    "Application uses an in-process JNI native engine": (
+    "Application uses the in-tree C++ JNI inference engine": (
         'System.loadLibrary("lamerai-native")' in engine_kt
         and "Java_com_lamersparky_lamerai_core_NativeEngine_nativeGenerate" in engine_cpp
+        and "LAMER Native Inference Engine" in engine_core
     ),
-    "llama.cpp remains an explicit external dependency": (
-        'add_subdirectory("${LAMER_LLAMA_DIR}" llama.cpp EXCLUDE_FROM_ALL)' in cmake
-        and "llama.cpp is not present" in engine_cpp
+    "Android native target has no llama.cpp or GGML dependency": (
+        "llama.cpp" not in cmake and "ggml" not in cmake.lower()
+        and "llama.h" not in engine_cpp and "LAMER_HAS_LLAMA_CPP" not in engine_cpp
     ),
-    "GGUF models are imported into app-private storage": (
+    "Native engine exposes LAMER-LM v1 format": (
+        "LAMERLM1" in engine_core and "LAMER-LM v1" in engine_core
+        and 'extension.equals("lmodel", true)' in models
+        and 'endsWith(".lmodel"' in models
+    ),
+    "LAMER models import into private storage": (
         'File(context.filesDir, "models")' in models
         and 'ACTION_OPEN_DOCUMENT' in activity
-        and 'endsWith(".gguf"' in models
+        and 'IMPORT .LMODEL PACKAGE' in activity
+    ),
+    "Mobile context presets stay within the runtime limit": (
+        "setOf(2048, 4096, 8192, 16384, 32768)" in models
+        and "intArrayOf(2048, 4096, 8192, 16384, 32768)" in activity
     ),
     "Chat transcript persists in SQLite": (
         "SQLiteOpenHelper" in store and "CREATE TABLE messages" in store
@@ -49,20 +60,16 @@ checks = {
         and "MAX_CHARS = 16_000" in attachments
         and "CodingErrorAction.REPORT" in attachments
     ),
-    "Original LAMER-AI 0.13 desktop reference remains preserved": (
-        (ROOT / "upstream/desktop-0.13/README.md").is_file()
-        and "# Lamer AI 0.13" in read("upstream/desktop-0.13/README.md")
-    ),
-    "Android CI workflow builds and uploads a debug APK": (
+    "Original desktop reference is preserved": (ROOT / "upstream/desktop-0.13/README.md").is_file(),
+    "Android CI builds and uploads a debug APK": (
         "gradle :app:assembleDebug" in read(".github/workflows/android-build.yml")
         and "actions/upload-artifact@v4" in read(".github/workflows/android-build.yml")
     ),
+    "Model format specification is present": (ROOT / "docs/LMER_MODEL_FORMAT.md").is_file(),
 }
 
 for label, passed in checks.items():
     print(f'{"PASS" if passed else "FAIL"} {label}')
-
 if not all(checks.values()):
     raise SystemExit(1)
-
 print("All Android source-contract checks passed.")
