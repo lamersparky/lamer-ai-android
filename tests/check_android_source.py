@@ -131,6 +131,13 @@ checks = {
         and "q4kDotQ8K" in engine_core and "q6kDotQ8K" in engine_core
         and "dotI8" in read("app/src/main/cpp/quant_kernels.cpp")
     ),
+    "Q4_K and Q6_K unpack directly in AVX2 or ARM SDOT kernels": (
+        "lamer_dot_q4_group" in read("app/src/main/cpp/quant_kernels.cpp")
+        and "lamer_dot_q6_subgroup" in read("app/src/main/cpp/quant_kernels.cpp")
+        and "_mm256_maddubs_epi16" in read("app/src/main/cpp/quant_dotprod.cpp")
+        and "vdotq_s32" in read("app/src/main/cpp/quant_dotprod.cpp")
+        and "tests/quantization_check.cpp" in read("tests/run-native-checks.sh")
+    ),
     "Decoder reuses scratch vectors across token steps": (
         "struct Workspace" in engine_core and "workspace.x" in engine_core
         and "workspace.scores" in engine_core and "workspace.q8" in engine_core
