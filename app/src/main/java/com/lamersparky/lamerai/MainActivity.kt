@@ -115,7 +115,7 @@ class MainActivity : Activity() {
         val combined = if (attachmentText.isEmpty()) userText else "$userText\n\n[Attached text]\n$attachmentText"
         attachmentText = ""; prompt.setText(""); store.add("user", combined); addBubble("user", combined)
         if (activeModel == null || !engine.nativeIsModelLoaded()) {
-            val message = "Your message is saved. Import and load a .lmodel package in Models before starting inference.\n\nBackend: ${engine.nativeBackendStatus()}"
+            val message = "Your message is saved. Import and load a .gguf model or .lmodel package in Models before starting inference.\n\nBackend: ${engine.nativeBackendStatus()}"
             store.add("assistant", message); addBubble("assistant", message); return
         }
         sending = true
@@ -154,11 +154,13 @@ class MainActivity : Activity() {
     }
 
     private fun showModels() {
-        clearContent(); root.addView(sectionTitle("Local LAMER-LM Models"))
-        root.addView(text("LAMER-LM v1 packages are stored privately on this device. Model size and context determine RAM use.", 13f, 0xFFBBBBBB.toInt()))
+        clearContent(); root.addView(sectionTitle("Local Models"))
+        root.addView(text("GGUF models use the embedded CPU runtime. LAMER-LM v1 packages use the in-tree native engine. Models stay private to this device.", 13f, 0xFFBBBBBB.toInt()))
         root.addView(text(models.selectedModel()?.let { "Selected: ${it.name}" } ?: "No model selected", 13f, 0xFFBBBBBB.toInt()))
-        root.addView(Button(this).apply { text = "IMPORT .LMODEL PACKAGE"; setOnClickListener {
-            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE)
+        root.addView(Button(this).apply { text = "IMPORT .GGUF / .LMODEL"; setOnClickListener {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/octet-stream")
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             startActivityForResult(i, 100)
         } }, lp(-1, dp(52)))
         root.addView(Button(this).apply { text = "UNLOAD MODEL"; setOnClickListener { io.execute { engine.nativeUnloadModel(); activeModel = null; runOnUiThread { refreshStatus(); showModels() } } } }, lp(-1, dp(48)))
@@ -179,7 +181,7 @@ class MainActivity : Activity() {
             contextTokens = presetValues[which]; models.setContextTokens(contextTokens); models.selectModel(file); dialog.dismiss()
             status.text = "Loading ${file.name}…"
             io.execute { val result = engine.nativeLoadModel(file.absolutePath, contextTokens); runOnUiThread {
-                if (result.equals("OK", true) || engine.nativeIsModelLoaded()) activeModel = file
+                activeModel = if (result.equals("OK", true) && engine.nativeIsModelLoaded()) file else null
                 AlertDialog.Builder(this).setMessage(result).setPositiveButton("OK", null).show(); refreshStatus()
             } }
         }.setNegativeButton("Cancel", null).show()
@@ -243,9 +245,32 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         if (requestCode == 100) {
-            val name = queryDisplayName(uri) ?: "imported-model.lmodel"
-            status.text = "Importing $name…"
-            io.execute { runCatching { models.import(uri, name) }.onSuccess { file -> runOnUiThread { models.selectModel(file); status.text = "Imported ${file.name}"; refreshStatus(); showModels() } }.onFailure { e -> runOnUiThread { AlertDialog.Builder(this).setMessage(e.message).setPositiveButton("OK", null).show() } } }
+            val uris = buildList {
+                data?.clipData?.let { clip ->
+                    for (index in 0 until clip.itemCount) add(clip.getItemAt(index).uri)
+                } ?: add(uri)
+            }
+            status.text = "Importing ${uris.size} model file(s)…"
+            io.execute {
+                runCatching {
+                    uris.map { modelUri ->
+                        val name = queryDisplayName(modelUri) ?: "imported-model.gguf"
+                        models.import(modelUri, name)
+                    }
+                }.onSuccess { files ->
+                    runOnUiThread {
+                        files.firstOrNull()?.let { models.selectModel(it) }
+                        status.text = "Imported ${files.size} model file(s)"
+                        refreshStatus()
+                        showModels()
+                    }
+                }.onFailure { e ->
+                    runOnUiThread {
+                        AlertDialog.Builder(this).setMessage(e.message).setPositiveButton("OK", null).show()
+                        refreshStatus()
+                    }
+                }
+            }
         } else if (requestCode == 101) {
             runCatching { AttachmentReader.readText(contentResolver, uri) }.onSuccess { attachmentText = it; Toast.makeText(this, "Text attachment ready", Toast.LENGTH_SHORT).show() }.onFailure { Toast.makeText(this, it.message, Toast.LENGTH_LONG).show() }
         }
