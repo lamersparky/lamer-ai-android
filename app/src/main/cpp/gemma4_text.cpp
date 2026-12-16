@@ -16,7 +16,7 @@ uint32_t E2BProfile::attentionBegin(uint32_t i,uint32_t pos) {
 bool E2BProfile::validate(std::vector<uint32_t>* local) {
  uint32_t g=0,l=0;
  for(uint32_t i=0;i<Layers;++i){auto p=layer(i);if(p.attention==AttentionKind::Global)++g;else ++l;
-  if(p.rotaryDim>p.headDim||(p.rotaryDim%2)||p.sharesKv&&p.kvProducer>=FirstSharedLayer)return false;
+  if(p.rotaryDim>p.headDim||(p.rotaryDim%2)||(p.sharesKv && p.kvProducer>=FirstSharedLayer))return false;
   if(p.sharesKv&&layer(p.kvProducer).attention!=p.attention)return false;
   if(p.ffnDim!=(p.sharesKv?SharedFfnDim:BaseFfnDim))return false;
  }
