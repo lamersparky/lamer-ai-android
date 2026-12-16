@@ -2,6 +2,9 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 namespace lamer::quant {
 namespace {
@@ -52,11 +55,34 @@ float q4kDot(const uint8_t* blocks,const float* x,size_t n) {
    const uint8_t* packed=quants+(group/2)*32;
    const float ds=d*float(sc),dm=dmin*float(mn);
    const float* values=x+xBase+size_t(group)*32;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+   float32x4_t acc0=vdupq_n_f32(0),acc1=vdupq_n_f32(0);
+   float32x4_t acc2=vdupq_n_f32(0),acc3=vdupq_n_f32(0);
+   for(unsigned j=0;j<32;j+=16) {
+    const uint8x16_t raw=vld1q_u8(packed+j);
+    const uint8x16_t nibble=(group&1U)
+      ? vshrq_n_u8(raw,4)
+      : vandq_u8(raw,vdupq_n_u8(15));
+    const uint16x8_t low=vmovl_u8(vget_low_u8(nibble));
+    const uint16x8_t high=vmovl_u8(vget_high_u8(nibble));
+    const float32x4_t q0=vsubq_f32(vmulq_n_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(low))),ds),vdupq_n_f32(dm));
+    const float32x4_t q1=vsubq_f32(vmulq_n_f32(vcvtq_f32_u32(vmovl_u16(vget_high_u16(low))),ds),vdupq_n_f32(dm));
+    const float32x4_t q2=vsubq_f32(vmulq_n_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(high))),ds),vdupq_n_f32(dm));
+    const float32x4_t q3=vsubq_f32(vmulq_n_f32(vcvtq_f32_u32(vmovl_u16(vget_high_u16(high))),ds),vdupq_n_f32(dm));
+    const float* v=values+j;
+    acc0=vfmaq_f32(acc0,q0,vld1q_f32(v));
+    acc1=vfmaq_f32(acc1,q1,vld1q_f32(v+4));
+    acc2=vfmaq_f32(acc2,q2,vld1q_f32(v+8));
+    acc3=vfmaq_f32(acc3,q3,vld1q_f32(v+12));
+   }
+   sum+=vaddvq_f32(vaddq_f32(vaddq_f32(acc0,acc1),vaddq_f32(acc2,acc3)));
+#else
    if((group&1U)==0) {
     for(unsigned j=0;j<32;++j)sum=std::fma(ds*float(packed[j]&15U)-dm,values[j],sum);
    } else {
     for(unsigned j=0;j<32;++j)sum=std::fma(ds*float(packed[j]>>4)-dm,values[j],sum);
    }
+#endif
   }
  }
  return sum;
