@@ -175,4 +175,99 @@ float q6kDot(const uint8_t* blocks,const float* x,size_t n) {
  return sum;
 }
 
+namespace {
+int32_t dotI8(const int8_t* a,const int8_t* b,size_t n) {
+#if defined(__ARM_FEATURE_DOTPROD)
+ int32x4_t accum=vdupq_n_s32(0);
+ size_t i=0;
+ for(;i+16<=n;i+=16)accum=vdotq_s32(accum,vld1q_s8(a+i),vld1q_s8(b+i));
+ int32_t sum=vaddvq_s32(accum);
+ for(;i<n;++i)sum+=int32_t(a[i])*int32_t(b[i]);
+ return sum;
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+ int32x4_t accum=vdupq_n_s32(0);
+ size_t i=0;
+ for(;i+8<=n;i+=8)accum=vaddq_s32(accum,vpaddlq_s16(vmull_s8(vld1_s8(a+i),vld1_s8(b+i))));
+ int32_t sum=vaddvq_s32(accum);
+ for(;i<n;++i)sum+=int32_t(a[i])*int32_t(b[i]);
+ return sum;
+#else
+ int32_t sum=0;for(size_t i=0;i<n;++i)sum+=int32_t(a[i])*int32_t(b[i]);return sum;
+#endif
+}
+void checkQ8Inputs(const uint8_t* weights,const int8_t* q8,const float* scales,const int16_t* sums,size_t n) {
+ if(!weights||!q8||!scales||!sums||!n||n%Q4K_BLOCK_VALUES)
+  throw std::invalid_argument("K-quant Q8_K dot requires valid pointers and a multiple of 256 values");
+}
+}
+void quantizeQ8K(const float* input,size_t n,std::vector<int8_t>& q8,
+                 std::vector<float>& scales,std::vector<int16_t>& sums) {
+ if(!input||!n||n%Q4K_BLOCK_VALUES)
+  throw std::invalid_argument("Q8_K input must be a non-empty multiple of 256 values");
+ const size_t blocks=n/Q4K_BLOCK_VALUES;
+ q8.resize(n);scales.resize(blocks);sums.assign(blocks*8U,0);
+ for(size_t b=0;b<blocks;++b) {
+  float maxAbs=0;
+  for(size_t i=0;i<Q4K_BLOCK_VALUES;++i)maxAbs=std::max(maxAbs,std::fabs(input[b*Q4K_BLOCK_VALUES+i]));
+  const float d=maxAbs>0?maxAbs/127.0f:0.0f;scales[b]=d;
+  for(size_t i=0;i<Q4K_BLOCK_VALUES;++i) {
+   const float value=input[b*Q4K_BLOCK_VALUES+i];
+   const int q=d>0?std::max(-127,std::min(127,int(std::round(value/d)))):0;
+   q8[b*Q4K_BLOCK_VALUES+i]=int8_t(q);
+   sums[b*8U+i/32U]=int16_t(int(sums[b*8U+i/32U])+q);
+  }
+ }
+}
+float q4kDotQ8K(const uint8_t* weights,const int8_t* q8,const float* blockScales,const int16_t* groupSums,size_t n) {
+ checkQ8Inputs(weights,q8,blockScales,groupSums,n);
+ float result=0;
+ for(size_t block=0;block<n/Q4K_BLOCK_VALUES;++block) {
+  const uint8_t* b=weights+block*Q4K_BLOCK_BYTES;
+  const float d=halfToFloat(b),dmin=halfToFloat(b+2),d8=blockScales[block];
+  const uint8_t* packed=b+16;const int8_t* activations=q8+block*Q4K_BLOCK_VALUES;
+  for(unsigned group=0;group<8;++group) {
+   unsigned sc=0,mn=0;scaleMin(b+4,group,sc,mn);
+   int8_t qValues[32];
+   const uint8_t* row=packed+(group/2U)*32U;
+   for(unsigned j=0;j<32;++j)qValues[j]=int8_t((group&1U)?(row[j]>>4):(row[j]&15U));
+   const int32_t dot=dotI8(qValues,activations+group*32U,32);
+   const int32_t sumQ=groupSums[block*8U+group];
+   result=std::fma(d*d8*float(sc),float(dot),result);
+   result=std::fma(-dmin*d8*float(mn),float(sumQ),result);
+  }
+ }
+ return result;
+}
+float q6kDotQ8K(const uint8_t* weights,const int8_t* q8,const float* blockScales,const int16_t* groupSums,size_t n) {
+ checkQ8Inputs(weights,q8,blockScales,groupSums,n);
+ float result=0;
+ for(size_t block=0;block<n/Q4K_BLOCK_VALUES;++block) {
+  const uint8_t* b=weights+block*Q6K_BLOCK_BYTES;
+  const float d=halfToFloat(b+208U),d8=blockScales[block];
+  for(unsigned halfBlock=0;halfBlock<2;++halfBlock) {
+   const uint8_t* ql=b+halfBlock*64U;
+   const uint8_t* qh=b+128U+halfBlock*32U;
+   const int8_t* scales=reinterpret_cast<const int8_t*>(b+192U)+halfBlock*8U;
+   for(unsigned segment=0;segment<4;++segment) {
+    int8_t qValues[32];
+    const uint8_t* low=ql+((segment&1U)?32U:0U);
+    const unsigned lowShift=segment>=2U?4U:0U,highShift=segment*2U;
+    for(unsigned lane=0;lane<32;++lane) {
+     const unsigned lo=(low[lane]>>lowShift)&15U;
+     const unsigned hi=(qh[lane]>>highShift)&3U;
+     qValues[lane]=int8_t(int(lo|(hi<<4))-32);
+    }
+    const unsigned group=halfBlock*4U+segment;
+    const size_t offset=block*Q4K_BLOCK_VALUES+group*32U;
+    const int32_t dot=dotI8(qValues,q8+offset,32);
+    const int scale=scales[segment*2U];
+    const int32_t sumQ=groupSums[block*8U+group];
+    (void)sumQ;
+    result=std::fma(d*d8*float(scale),float(dot),result);
+   }
+  }
+ }
+ return result;
+}
+
 }
