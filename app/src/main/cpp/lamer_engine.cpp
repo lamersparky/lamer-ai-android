@@ -63,6 +63,7 @@ struct Tensor {
     float get(uint64_t i) const {
         if(type==0){float v;std::memcpy(&v,raw()+i*4,4);return v;}
         if(type==2)return quant::q4kValue(raw(),size_t(i));
+        if(type==3)return quant::q6kValue(raw(),size_t(i));
         uint16_t h;std::memcpy(&h,raw()+i*2,2);return half(h);
     }
 };
@@ -120,9 +121,11 @@ float dotF32Weights(const uint8_t *a,const float *b,size_t n){
 void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y,CpuPool*pool=nullptr){
     const size_t rows=size_t(w.dims[0]),cols=size_t(w.dims[1]);y.assign(rows,0.0f);
     const size_t q4RowBytes=w.type==2?quant::q4kByteCount(cols):0;
+    const size_t q6RowBytes=w.type==3?quant::q6kByteCount(cols):0;
     const auto calculate=[&](size_t r){
         if(w.type==0)y[r]=dotF32Weights(w.raw()+r*cols*4,x.data(),cols);
         else if(w.type==2)y[r]=quant::q4kDot(w.raw()+r*q4RowBytes,x.data(),cols);
+        else if(w.type==3)y[r]=quant::q6kDot(w.raw()+r*q6RowBytes,x.data(),cols);
         else {
             const uint8_t *row=w.raw()+r*cols*2;float sum=0;
             for(size_t c=0;c<cols;++c){uint16_t bits=0;std::memcpy(&bits,row+c*2,2);sum=std::fma(half(bits),x[c],sum);}
@@ -196,10 +199,11 @@ struct InferenceEngine::Impl {
                 const uint64_t unit=type==0?4:2;
                 if(elems>UINT64_MAX/unit){e="Tensor byte count overflow.";return false;}
                 expected=elems*unit;
-            } else if(type==2){
-                if(elems%quant::Q4K_BLOCK_VALUES){e="Q4_K tensor element count must be a multiple of 256.";return false;}
-                if(elems/quant::Q4K_BLOCK_VALUES>UINT64_MAX/quant::Q4K_BLOCK_BYTES){e="Q4_K tensor byte count overflow.";return false;}
-                expected=(elems/quant::Q4K_BLOCK_VALUES)*quant::Q4K_BLOCK_BYTES;
+            } else if(type==2||type==3){
+                const uint64_t blockBytes=type==2?quant::Q4K_BLOCK_BYTES:quant::Q6K_BLOCK_BYTES;
+                if(elems%quant::Q4K_BLOCK_VALUES){e="K-quant tensor element count must be a multiple of 256.";return false;}
+                if(elems/quant::Q4K_BLOCK_VALUES>UINT64_MAX/blockBytes){e="K-quant tensor byte count overflow.";return false;}
+                expected=(elems/quant::Q4K_BLOCK_VALUES)*blockBytes;
             } else {e="Unsupported tensor data type.";return false;}
             if(!u64(f,n)||n!=expected||n>MAX_FILE-total||n>SIZE_MAX){e="Unsupported tensor payload byte count.";return false;}
             total+=n;
