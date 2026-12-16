@@ -115,7 +115,7 @@ class MainActivity : Activity() {
         val combined = if (attachmentText.isEmpty()) userText else "$userText\n\n[Attached text]\n$attachmentText"
         attachmentText = ""; prompt.setText(""); store.add("user", combined); addBubble("user", combined)
         if (activeModel == null || !engine.nativeIsModelLoaded()) {
-            val message = "Your message is saved. Select and load a local GGUF model in Models before starting inference.\n\nBackend: ${engine.nativeBackendStatus()}"
+            val message = "Your message is saved. Import and load a .lmodel package in Models before starting inference.\n\nBackend: ${engine.nativeBackendStatus()}"
             store.add("assistant", message); addBubble("assistant", message); return
         }
         sending = true
@@ -153,10 +153,10 @@ class MainActivity : Activity() {
     }
 
     private fun showModels() {
-        clearContent(); root.addView(sectionTitle("Local GGUF Models"))
-        root.addView(text("Models are stored privately on this device. Large models require substantial free storage and RAM.", 13f, 0xFFBBBBBB.toInt()))
+        clearContent(); root.addView(sectionTitle("Local LAMER-LM Models"))
+        root.addView(text("LAMER-LM v1 packages are stored privately on this device. Model size and context determine RAM use.", 13f, 0xFFBBBBBB.toInt()))
         root.addView(text(models.selectedModel()?.let { "Selected: ${it.name}" } ?: "No model selected", 13f, 0xFFBBBBBB.toInt()))
-        root.addView(Button(this).apply { text = "IMPORT GGUF MODEL"; setOnClickListener {
+        root.addView(Button(this).apply { text = "IMPORT .LMODEL PACKAGE"; setOnClickListener {
             val i = Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE)
             startActivityForResult(i, 100)
         } }, lp(-1, dp(52)))
@@ -170,8 +170,8 @@ class MainActivity : Activity() {
     }
 
     private fun loadModel(file: File) {
-        val choices = arrayOf("8K (8,192)", "32K (32,768)", "64K (65,536)", "96K (98,304)", "140K (140,282)")
-        val presetValues = intArrayOf(8192, 32768, 65536, 98304, 140282)
+        val choices = arrayOf("2K (2,048)", "4K (4,096)", "8K (8,192)", "16K (16,384)", "32K (32,768)")
+        val presetValues = intArrayOf(2048, 4096, 8192, 16384, 32768)
         val selectedPreset = presetValues.indexOf(contextTokens).coerceAtLeast(0)
         AlertDialog.Builder(this).setTitle("Context window (large values use more RAM)")
             .setSingleChoiceItems(choices, selectedPreset) { dialog, which ->
@@ -210,8 +210,8 @@ class MainActivity : Activity() {
     private fun showSettings() {
         clearContent(); root.addView(sectionTitle("Settings"))
         root.addView(text("Context window default", 14f, -1))
-        val spinner = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("8K", "32K", "64K", "96K", "140K (default)")) }
-        val presetValues = intArrayOf(8192,32768,65536,98304,140282)
+        val spinner = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("2K", "4K", "8K (default)", "16K", "32K")) }
+        val presetValues = intArrayOf(2048,4096,8192,16384,32768)
         spinner.setSelection(presetValues.indexOf(contextTokens).coerceAtLeast(0)); spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) { contextTokens = presetValues[position]; models.setContextTokens(contextTokens) }
@@ -224,7 +224,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, checked -> preferences.edit().putBoolean("speak_replies", checked).apply() }
         })
         root.addView(text("Android TextToSpeech is the first voice target. Piper/ONNX integration is a later native milestone; no voice models are bundled.", 13f, 0xFFBBBBBB.toInt()))
-        root.addView(text("About", 14f, -1)); root.addView(text("LAMER-AI Android 0.1.0\nLocal-first • GGUF • Android 7.0+\n\nA new Android implementation based on the LAMER-AI 0.11 desktop feature set.", 13f, 0xFFBBBBBB.toInt()))
+        root.addView(text("About", 14f, -1)); root.addView(text("LAMER-AI Android 0.1.0\nLocal-first • LAMER-LM • Android 7.0+\n\nA new Android implementation based on the LAMER-AI 0.11 desktop feature set.", 13f, 0xFFBBBBBB.toInt()))
         root.addView(Button(this).apply { text = "VIEW MIT LICENSE"; setOnClickListener {
             val license = assets.open("LICENSE").bufferedReader().use { it.readText() }
             AlertDialog.Builder(this@MainActivity).setTitle("MIT License").setMessage(license).setPositiveButton("Close", null).show()
@@ -242,7 +242,7 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         if (requestCode == 100) {
-            val name = queryDisplayName(uri) ?: "imported-model.gguf"
+            val name = queryDisplayName(uri) ?: "imported-model.lmodel"
             status.text = "Importing $name…"
             io.execute { runCatching { models.import(uri, name) }.onSuccess { file -> runOnUiThread { models.selectModel(file); status.text = "Imported ${file.name}"; refreshStatus(); showModels() } }.onFailure { e -> runOnUiThread { AlertDialog.Builder(this).setMessage(e.message).setPositiveButton("OK", null).show() } } }
         } else if (requestCode == 101) {
