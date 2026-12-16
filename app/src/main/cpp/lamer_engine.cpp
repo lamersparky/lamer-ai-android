@@ -187,9 +187,8 @@ void mvBatch(const Tensor*const* weights,std::vector<float>*const* outputs,
              const Q8Scratch*prepared=nullptr){
     if(!weights||!outputs||!count||count>3)
         throw std::invalid_argument("Invalid batched matrix-vector projection list.");
-    std::array<size_t,4> offsets{},q4Groups{};
-    std::array<size_t,3> q4RowBytes{},q6RowBytes{};
-    bool needsQ8=false,allQ4=true;
+    std::array<size_t,4> offsets{},q4RowBytes{},q6RowBytes{},taskOffsets{};
+    bool needsQ8=false,hasQ4=false;
     for(size_t i=0;i<count;++i) {
         if(!weights[i]||!outputs[i]||weights[i]->dims.size()!=2||
            size_t(weights[i]->dims[1])!=x.size())
@@ -203,7 +202,7 @@ void mvBatch(const Tensor*const* weights,std::vector<float>*const* outputs,
         if(w.type==2)q4RowBytes[i]=quant::q4kByteCount(cols);
         if(w.type==3)q6RowBytes[i]=quant::q6kByteCount(cols);
         needsQ8=needsQ8||isKQuant(w);
-        allQ4=allQ4&&(w.type==2);
+        hasQ4=hasQ4||(w.type==2);
     }
     Q8Scratch local;
     const Q8Scratch* q8=prepared;
@@ -212,30 +211,41 @@ void mvBatch(const Tensor*const* weights,std::vector<float>*const* outputs,
         if(q8->valueCount!=x.size())
             throw std::invalid_argument("Prepared Q8_K activation has the wrong width.");
     }
-    if(allQ4) {
+    if(hasQ4) {
+        // Q4_K jobs run four adjacent rows together. Other formats stay
+        // row-granular, so mixed Q4/Q6/F16/F32 projection batches also benefit.
         for(size_t i=0;i<count;++i) {
             const size_t rows=size_t(weights[i]->dims[0]);
-            const size_t groups=(rows+3U)/4U;
-            if(groups>SIZE_MAX-q4Groups[i])
-                throw std::invalid_argument("Batched Q4_K group count overflow.");
-            q4Groups[i+1]=q4Groups[i]+groups;
+            const size_t tasks=weights[i]->type==2?(rows+3U)/4U:rows;
+            if(tasks>SIZE_MAX-taskOffsets[i])
+                throw std::invalid_argument("Batched projection task count overflow.");
+            taskOffsets[i+1]=taskOffsets[i]+tasks;
         }
-        const auto calculateGroup=[&](size_t flatGroup) {
+        const auto calculateTask=[&](size_t flatTask) {
             size_t job=0;
-            while(job+1<count&&flatGroup>=q4Groups[job+1])++job;
-            const size_t firstRow=(flatGroup-q4Groups[job])*4U;
-            const size_t rows=size_t(weights[job]->dims[0]);
-            const size_t rowCount=std::min(size_t(4),rows-firstRow);
-            const size_t rowBytes=q4RowBytes[job];
-            const uint8_t* rowWeights[4]{};
-            for(size_t row=0;row<rowCount;++row)
-                rowWeights[row]=weights[job]->raw()+(firstRow+row)*rowBytes;
-            quant::q4kDotQ8K4(rowWeights,rowCount,q8->values.data(),
-                              q8->scales.data(),q8->sums.data(),x.size(),
-                              outputs[job]->data()+firstRow);
+            while(job+1<count&&flatTask>=taskOffsets[job+1])++job;
+            const size_t localTask=flatTask-taskOffsets[job];
+            const Tensor& w=*weights[job];
+            std::vector<float>& y=*outputs[job];
+            const size_t rows=size_t(w.dims[0]),cols=size_t(w.dims[1]);
+            if(w.type==2) {
+                const size_t firstRow=localTask*4U;
+                const size_t rowCount=std::min(size_t(4),rows-firstRow);
+                const uint8_t* rowWeights[4]{};
+                for(size_t row=0;row<rowCount;++row)
+                    rowWeights[row]=w.raw()+(firstRow+row)*q4RowBytes[job];
+                quant::q4kDotQ8K4(rowWeights,rowCount,q8->values.data(),
+                                  q8->scales.data(),q8->sums.data(),cols,
+                                  y.data()+firstRow);
+            } else {
+                const size_t row=localTask;
+                if(w.type==0)y[row]=dotF32Weights(w.raw()+row*cols*4,x.data(),cols);
+                else if(w.type==3)y[row]=quant::q6kDotQ8K(w.raw()+row*q6RowBytes[job],q8->values.data(),q8->scales.data(),q8->sums.data(),cols);
+                else y[row]=dotF16Weights(w.raw()+row*cols*2,x.data(),cols);
+            }
         };
-        if(pool)pool->parallelFor(q4Groups[count],calculateGroup);
-        else for(size_t group=0;group<q4Groups[count];++group)calculateGroup(group);
+        if(pool)pool->parallelFor(taskOffsets[count],calculateTask);
+        else for(size_t task=0;task<taskOffsets[count];++task)calculateTask(task);
         return;
     }
     const auto calculate=[&](size_t flatRow){
@@ -245,7 +255,6 @@ void mvBatch(const Tensor*const* weights,std::vector<float>*const* outputs,
         std::vector<float>& y=*outputs[job];
         const size_t row=flatRow-offsets[job],cols=size_t(w.dims[1]);
         if(w.type==0)y[row]=dotF32Weights(w.raw()+row*cols*4,x.data(),cols);
-        else if(w.type==2)y[row]=quant::q4kDotQ8K(w.raw()+row*q4RowBytes[job],q8->values.data(),q8->scales.data(),q8->sums.data(),cols);
         else if(w.type==3)y[row]=quant::q6kDotQ8K(w.raw()+row*q6RowBytes[job],q8->values.data(),q8->scales.data(),q8->sums.data(),cols);
         else y[row]=dotF16Weights(w.raw()+row*cols*2,x.data(),cols);
     };
