@@ -72,6 +72,18 @@ checks = {
         "gemma4_text.cpp" in cmake and "E2BProfile" in gemma4_header
         and "applyRope" in gemma4 and "qkNorm" in gemma4 and "geGlu" in gemma4
     ),
+    "Native inference hot path uses cached layer tensors, precomputed RoPE, and ARM64 NEON": (
+        "bindTensors()" in engine_core and "makeRopeAngles" in engine_core
+        and "vfmaq_f32" in engine_core and "dotF32Weights" in engine_core
+    ),
+    "Native model weights are read-only memory mapped": (
+        "openReadOnly" in engine_core and "MAP_PRIVATE" in engine_core
+        and "const uint8_t *mapped" in engine_core
+    ),
+    "Q4_K low-bit tensor kernels are built and tested": (
+        "quant_kernels.cpp" in cmake and "q4kDot" in engine_core
+        and "tests/quantization_check.cpp" in read("tests/run-native-checks.sh")
+    ),
     "Gemma 4 architecture checks are part of CI": "tests/run-gemma4-checks.sh" in read(".github/workflows/android-build.yml"),
 }
 
