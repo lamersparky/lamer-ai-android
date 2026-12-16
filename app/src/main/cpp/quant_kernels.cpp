@@ -375,6 +375,10 @@ void q4kDotQ8K4(const uint8_t* const* rowWeights,size_t rowCount,
   int32_t dots[32]{};
   const int8_t* activations=q8+block*Q4K_BLOCK_VALUES;
   const float d8=blockScales[block];
+  int32_t activationSums[8];
+  for(unsigned group=0;group<8;++group)
+   activationSums[group]=int32_t(groupSums[block*16U+group*2U])+
+                         int32_t(groupSums[block*16U+group*2U+1U]);
   for(size_t row=0;row<rowCount;++row) {
    blockRows[row]=rowWeights[row]+block*Q4K_BLOCK_BYTES;
    packedRows[row]=blockRows[row]+16U;
@@ -382,13 +386,15 @@ void q4kDotQ8K4(const uint8_t* const* rowWeights,size_t rowCount,
   lamer_dot_q4_block4(packedRows,activations,rowCount,dots);
   for(size_t row=0;row<rowCount;++row) {
    const uint8_t* b=blockRows[row];
-   const float d=halfToFloat(b),dmin=halfToFloat(b+2U);
+   const float scaledD=halfToFloat(b)*d8,scaledMin=halfToFloat(b+2U)*d8;
+   unsigned scales[8]{},minimums[8]{};
+   for(unsigned group=0;group<8;++group)
+    scaleMin(b+4U,group,scales[group],minimums[group]);
    for(unsigned group=0;group<8;++group) {
-    unsigned scale=0,minimum=0;scaleMin(b+4U,group,scale,minimum);
-    const int32_t sumQ=int32_t(groupSums[block*16U+group*2U])+
-                       int32_t(groupSums[block*16U+group*2U+1U]);
-    results[row]=std::fma(d*d8*float(scale),float(dots[row*8U+group]),results[row]);
-    results[row]=std::fma(-dmin*d8*float(minimum),float(sumQ),results[row]);
+    results[row]=std::fma(scaledD*float(scales[group]),
+                          float(dots[row*8U+group]),results[row]);
+    results[row]=std::fma(-scaledMin*float(minimums[group]),
+                          float(activationSums[group]),results[row]);
    }
   }
  }
