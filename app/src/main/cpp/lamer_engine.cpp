@@ -82,8 +82,10 @@ void norm(const std::vector<float>&x,const Tensor&w,float eps,std::vector<float>
     const float scale=1.0f/std::sqrt(squareSum/float(x.size())+eps);
     y.resize(x.size());
     if(w.type==0){
-        const float* weights=reinterpret_cast<const float*>(w.raw());
-        for(size_t i=0;i<x.size();++i)y[i]=(x[i]*scale)*weights[i];
+        for(size_t i=0;i<x.size();++i){
+            float weight=0.0f;std::memcpy(&weight,w.raw()+i*4,4);
+            y[i]=(x[i]*scale)*weight;
+        }
     }else{
         for(size_t i=0;i<x.size();++i)y[i]=(x[i]*scale)*w.get(i);
     }
