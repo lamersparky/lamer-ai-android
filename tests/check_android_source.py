@@ -106,10 +106,16 @@ checks = {
         and "lamer_dotprod_i8" in read("app/src/main/cpp/quant_dotprod.cpp")
         and "-march=armv8.2-a+dotprod" in cmake
     ),
-    "Q4_K and Q6_K matrix paths quantize activations once to Q8_K and use integer dots": (
-        "quantizeQ8K(x.data(),cols" in engine_core
+    "Q4_K and Q6_K matrix paths reuse Q8_K activation scratch and integer dots": (
+        "struct Q8Scratch" in engine_core
+        and "quantizeQ8K(input.data(),input.size()" in engine_core
+        and "q8.prepare(n)" in engine_core
         and "q4kDotQ8K" in engine_core and "q6kDotQ8K" in engine_core
         and "dotI8" in read("app/src/main/cpp/quant_kernels.cpp")
+    ),
+    "Decoder reuses scratch vectors across token steps": (
+        "struct Workspace" in engine_core and "workspace.x" in engine_core
+        and "workspace.scores" in engine_core and "workspace.q8" in engine_core
     ),
     "Q4_K low-bit tensor kernels are built and tested": (
         "quant_kernels.cpp" in cmake and "q4kDot" in engine_core and "q6kDot" in engine_core
