@@ -98,5 +98,21 @@ int main(){try{
  bool nonFiniteRejected=false;activations[4]=std::numeric_limits<float>::quiet_NaN();
  try{quantizeQ8K(activations.data(),activations.size(),q8,q8Scales,q8Sums);}catch(const std::invalid_argument&){nonFiniteRejected=true;}
  check(nonFiniteRejected,"Q8_K rejects non-finite activations");
+ // Verify ties-away-from-zero rounding, exact block scale, and all sums.
+ std::vector<float> roundingInput(256,0.0f);
+ roundingInput[0]=127.0f;roundingInput[1]=0.5f;roundingInput[2]=-0.5f;
+ roundingInput[3]=1.5f;roundingInput[4]=-1.5f;
+ roundingInput[5]=126.49f;roundingInput[6]=-126.49f;
+ quantizeQ8K(roundingInput.data(),roundingInput.size(),q8,q8Scales,q8Sums);
+ check(q8Scales[0]==1.0f,"Q8_K exact block scale");
+ for(size_t i=0;i<roundingInput.size();++i) {
+  const int expected=int(std::round(roundingInput[i]));
+  check(q8[i]==expected,"Q8_K exact scalar-compatible rounding");
+ }
+ for(size_t group=0;group<16;++group) {
+  int32_t expected=0;
+  for(size_t i=0;i<16;++i)expected+=q8[group*16U+i];
+  check(q8Sums[group]==expected,"Q8_K exact correction sums after vector quantization");
+ }
  std::cout<<"PASS Q4_K/Q6_K subgroup scales, six-block Q8_K integer dots, dispatch and accuracy\n";return 0;
  }catch(const std::exception& e){std::cerr<<"FAIL Q4_K checks: "<<e.what()<<'\n';return 1;}}
