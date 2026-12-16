@@ -229,7 +229,7 @@ struct InferenceEngine::Impl {
         auto req=[&](const std::string&n,std::initializer_list<uint64_t>d){
             auto x=t(n);
             if(!x||!shape(*x,d))return false;
-            if((x->type==2||x->type==3)&&d.size()>1&&(*d.end() % quant::Q4K_BLOCK_VALUES)!=0)return false;
+            if((x->type==2||x->type==3)&&d.size()>1&&(*(d.end()-1) % quant::Q4K_BLOCK_VALUES)!=0)return false;
             return true;
         };
         if(!req("token_embd.weight",{vocabN,hidden})||!req("output.weight",{vocabN,hidden})||!req("output_norm.weight",{hidden})){e="Missing embedding, output, or final norm tensor.";return false;}
