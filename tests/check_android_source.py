@@ -80,6 +80,11 @@ checks = {
         "openReadOnly" in engine_core and "MAP_PRIVATE" in engine_core
         and "const uint8_t *mapped" in engine_core
     ),
+    "Generation reports prefill and decode throughput": (
+        "nativeLastPerformance" in read("app/src/main/cpp/native_engine.cpp")
+        and "nativeLastPerformance" in read("app/src/main/java/com/lamersparky/lamerai/core/NativeEngine.kt")
+        and "Prefill " in engine_core and "Decode " in engine_core
+    ),
     "CPU matrix-vector work can use persistent row workers": (
         "parallelFor(rows,calculate)" in engine_core
         and "CpuPool" in engine_core
