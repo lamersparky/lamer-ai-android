@@ -27,7 +27,7 @@ int main(){try{
 
  std::vector<uint8_t> q6(Q6K_BLOCK_BYTES,0);
  for(unsigned i=0;i<128;++i)q6[i]=0x11; // low nibbles for q1/q3 and q2/q4
- for(unsigned i=128;i<192;++i)q6[i]=0x55; // upper two bits = 1 for all four groups
+ for(unsigned i=128;i<192;++i)q6[i]=0xaa; // upper two bits = 2: q = 33 - 32 = 1
  for(unsigned i=192;i<208;++i)q6[i]=1; // signed subgroup scales
  putHalf(q6.data()+208,0x3c00); // super-block d = 1
  check(q6kByteCount(256)==210,"Q6_K block byte count");
