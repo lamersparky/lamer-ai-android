@@ -40,3 +40,89 @@ extern "C" int32_t lamer_dotprod_i8(const int8_t* a,const int8_t* b,size_t count
     return sum;
 #endif
 }
+
+
+extern "C" int32_t lamer_dot_q4_group(const uint8_t* packed,const int8_t* activations,bool highNibble) {
+    if(!packed||!activations)return 0;
+#if defined(__x86_64__) && defined(__AVX2__)
+    const __m256i mask=_mm256_set1_epi8(0x0f);
+    const __m256i raw=_mm256_loadu_si256(reinterpret_cast<const __m256i*>(packed));
+    const __m256i quantized=highNibble
+        ? _mm256_and_si256(_mm256_srli_epi16(raw,4),_mm256_set1_epi16(0x0f0f))
+        : _mm256_and_si256(raw,mask);
+    const __m256i act=_mm256_loadu_si256(reinterpret_cast<const __m256i*>(activations));
+    const __m256i pairs=_mm256_maddubs_epi16(quantized,act);
+    const __m256i sums=_mm256_madd_epi16(pairs,_mm256_set1_epi16(1));
+    alignas(32) int32_t lanes[8];_mm256_store_si256(reinterpret_cast<__m256i*>(lanes),sums);
+    int32_t result=0;for(int32_t v:lanes)result+=v;return result;
+#elif defined(__aarch64__) && defined(__ARM_FEATURE_DOTPROD)
+    const uint8x16_t mask=vdupq_n_u8(15);
+    int32x4_t accum=vdupq_n_s32(0);
+    for(unsigned offset=0;offset<32;offset+=16) {
+        const uint8x16_t raw=vld1q_u8(packed+offset);
+        const uint8x16_t q=highNibble?vandq_u8(vshrq_n_u8(raw,4),mask):vandq_u8(raw,mask);
+        accum=vdotq_s32(accum,vreinterpretq_s8_u8(q),vld1q_s8(activations+offset));
+    }
+    return vaddvq_s32(accum);
+#else
+    int32_t result=0;
+    for(unsigned i=0;i<32;++i) {
+        const unsigned q=highNibble?(packed[i]>>4):(packed[i]&15U);
+        result+=int32_t(q)*int32_t(activations[i]);
+    }
+    return result;
+#endif
+}
+
+#if defined(__x86_64__)
+static __m128i shiftRight16(__m128i value,unsigned shift) {
+    switch(shift) {
+        case 0:return value;
+        case 2:return _mm_srli_epi16(value,2);
+        case 4:return _mm_srli_epi16(value,4);
+        case 6:return _mm_srli_epi16(value,6);
+        default:return _mm_setzero_si128();
+    }
+}
+#endif
+#if defined(__aarch64__) && defined(__ARM_FEATURE_DOTPROD)
+static uint8x16_t shiftRightBytes(uint8x16_t value,unsigned shift) {
+    switch(shift) {
+        case 0:return value;
+        case 2:return vshrq_n_u8(value,2);
+        case 4:return vshrq_n_u8(value,4);
+        case 6:return vshrq_n_u8(value,6);
+        default:return vdupq_n_u8(0);
+    }
+}
+#endif
+extern "C" int32_t lamer_dot_q6_subgroup(const uint8_t* low,const uint8_t* high,
+                                          unsigned lowShift,unsigned highShift,
+                                          const int8_t* activations) {
+    if(!low||!high||!activations)return 0;
+#if defined(__x86_64__) && defined(__AVX2__)
+    const __m128i lowBytes=_mm_loadu_si128(reinterpret_cast<const __m128i*>(low));
+    const __m128i highBytes=_mm_loadu_si128(reinterpret_cast<const __m128i*>(high));
+    const __m128i lowValues=_mm_and_si128(shiftRight16(lowBytes,lowShift),_mm_set1_epi16(0x0f0f));
+    const __m128i highValues=_mm_and_si128(shiftRight16(highBytes,highShift),_mm_set1_epi16(0x0303));
+    const __m128i quantized=_mm_or_si128(lowValues,_mm_slli_epi16(highValues,4));
+    const __m128i act=_mm_loadu_si128(reinterpret_cast<const __m128i*>(activations));
+    const __m128i pairs=_mm_maddubs_epi16(quantized,act);
+    const __m128i sums=_mm_madd_epi16(pairs,_mm_set1_epi16(1));
+    alignas(16) int32_t lanes[4];_mm_store_si128(reinterpret_cast<__m128i*>(lanes),sums);
+    return lanes[0]+lanes[1]+lanes[2]+lanes[3];
+#elif defined(__aarch64__) && defined(__ARM_FEATURE_DOTPROD)
+    const uint8x16_t lowValues=vandq_u8(shiftRightBytes(vld1q_u8(low),lowShift),vdupq_n_u8(15));
+    const uint8x16_t highValues=vandq_u8(shiftRightBytes(vld1q_u8(high),highShift),vdupq_n_u8(3));
+    const uint8x16_t quantized=vorrq_u8(lowValues,vshlq_n_u8(highValues,4));
+    int32x4_t accum=vdotq_s32(vdupq_n_s32(0),vreinterpretq_s8_u8(quantized),vld1q_s8(activations));
+    return vaddvq_s32(accum);
+#else
+    int32_t result=0;
+    for(unsigned i=0;i<16;++i) {
+        const unsigned q=((low[i]>>lowShift)&15U)|(((high[i]>>highShift)&3U)<<4);
+        result+=int32_t(q)*int32_t(activations[i]);
+    }
+    return result;
+#endif
+}
