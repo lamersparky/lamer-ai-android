@@ -109,10 +109,49 @@ int main() {
         std::vector<uint8_t> q4,q6;
         buildQ4(q4);
         buildQ6(q6);
-        runMatrix("Q4_K matvec",q4,q4kByteCount(kColumns),q8,scales,sums,
-                  [](const uint8_t* w,const int8_t* x,const float* d,const int16_t* s,size_t n) {
-                      return q4kDotQ8K(w,x,d,s,n);
-                  });
+        const size_t q4RowBytes=q4kByteCount(kColumns);
+        volatile float q4Sink=0.0f;
+        const auto runQ4=[&](bool fourRows) {
+            const auto begin=std::chrono::steady_clock::now();
+            float checksum=0.0f;
+            for(unsigned repeat=0;repeat<kRepeats;++repeat) {
+                float partial=0.0f;
+                if(fourRows) {
+                    for(size_t row=0;row<kRows;row+=4) {
+                        const uint8_t* rows[4]={
+                            q4.data()+(row+0U)*q4RowBytes,
+                            q4.data()+(row+1U)*q4RowBytes,
+                            q4.data()+(row+2U)*q4RowBytes,
+                            q4.data()+(row+3U)*q4RowBytes
+                        };
+                        float output[4]{};
+                        q4kDotQ8K4(rows,4,q8.data(),scales.data(),sums.data(),kColumns,output);
+                        partial+=(output[0]+output[1])+(output[2]+output[3]);
+                    }
+                } else {
+                    for(size_t row=0;row<kRows;++row)
+                        partial+=q4kDotQ8K(q4.data()+row*q4RowBytes,q8.data(),
+                                           scales.data(),sums.data(),kColumns);
+                }
+                checksum+=partial;
+            }
+            const double seconds=std::chrono::duration<double>(
+                std::chrono::steady_clock::now()-begin).count();
+            const double rowsPerSecond=double(kRows)*kRepeats/seconds;
+            const double gigaOps=rowsPerSecond*double(kColumns)*2.0/1.0e9;
+            std::cout<<(fourRows?"Q4_K four-row matrix":"Q4_K single-row reference")
+                     <<": "<<std::fixed<<std::setprecision(1)<<rowsPerSecond
+                     <<" rows/s, "<<gigaOps<<" effective GOP/s, "
+                     <<std::setprecision(6)<<seconds<<" s, checksum "<<checksum<<"\\n";
+            q4Sink=q4Sink+checksum;
+            return seconds;
+        };
+        const double q4SingleSeconds=runQ4(false);
+        const double q4BatchSeconds=runQ4(true);
+        std::cout<<"Q4_K four-row speedup: "<<std::fixed<<std::setprecision(2)
+                 <<(q4SingleSeconds/q4BatchSeconds)<<"x (microbenchmark only)\\n";
+        (void)q4Sink;
+
         runMatrix("Q6_K matvec",q6,q6kByteCount(kColumns),q8,scales,sums,
                   [](const uint8_t* w,const int8_t* x,const float* d,const int16_t* s,size_t n) {
                       return q6kDotQ8K(w,x,d,s,n);
