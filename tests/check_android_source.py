@@ -96,6 +96,11 @@ checks = {
         and "CpuPool" in engine_core
         and (ROOT / "app/src/main/cpp/cpu_pool.hpp").is_file()
     ),
+    "x86-64 AVX2 has safe runtime feature dispatch": (
+        "__get_cpuid_count(7,0" in read("app/src/main/cpp/quant_kernels.cpp")
+        and "lamer_dotprod_i8" in read("app/src/main/cpp/quant_dotprod.cpp")
+        and '"-mavx2"' in cmake
+    ),
     "ARM64 SDOT has safe runtime feature dispatch": (
         "HWCAP_ASIMDDP" in read("app/src/main/cpp/quant_kernels.cpp")
         and "lamer_dotprod_i8" in read("app/src/main/cpp/quant_dotprod.cpp")
