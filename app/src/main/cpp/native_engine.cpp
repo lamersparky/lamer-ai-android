@@ -24,6 +24,9 @@ jstring toJava(JNIEnv*e,const std::string&s){
 bool emit(JNIEnv*e,jobject listener,jmethodID method,const std::string&piece){jstring s=toJava(e,piece);if(!s)return false;e->CallVoidMethod(listener,method,s);e->DeleteLocalRef(s);return !e->ExceptionCheck();}
 }
 extern "C" JNIEXPORT jstring JNICALL Java_com_lamersparky_lamerai_core_NativeEngine_nativeBackendStatus(JNIEnv*e,jobject){return toJava(e,g_engine.backendStatus());}
+extern "C" JNIEXPORT jstring JNICALL Java_com_lamersparky_lamerai_core_NativeEngine_nativeLastPerformance(JNIEnv*e,jobject){
+ std::lock_guard<std::mutex>l(g_mutex);return toJava(e,g_engine.lastPerformance());
+}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_lamersparky_lamerai_core_NativeEngine_nativeIsModelLoaded(JNIEnv*,jobject){std::lock_guard<std::mutex>l(g_mutex);return g_engine.isModelLoaded()?JNI_TRUE:JNI_FALSE;}
 extern "C" JNIEXPORT jstring JNICALL Java_com_lamersparky_lamerai_core_NativeEngine_nativeLoadModel(JNIEnv*e,jobject,jstring path,jint ctx){
  std::string p=fromJava(e,path);if(p.empty())return toJava(e,"Model path is empty.");std::lock_guard<std::mutex>l(g_mutex);std::string error;return toJava(e,g_engine.loadModel(p,ctx,error)?"OK":error);
