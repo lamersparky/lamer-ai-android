@@ -24,7 +24,8 @@ The 10× target is demonstrated only when the ratio is at least 10.0 on the same
 
 - Read-only memory-mapped model weights to avoid a second full-model heap copy.
 - ARM64 NEON F32 and F16 matrix-vector products, with portable scalar fallbacks.
-- ARM64 NEON Q4_K and Q6_K dequantize-and-dot paths, with portable scalar fallbacks.
+- Q8_K activation quantization once per matrix-vector operation, reused across all output rows.
+- Q4_K/Q6_K int8-by-int8 dot products using ARM64 NEON widening multiply/reduction, with a scalar fallback.
 - Persistent CPU workers for large matrix-vector output rows.
 - Layer tensor pointers bound once when a model loads.
 - RoPE angles calculated once per position and reused across query/key vectors.
