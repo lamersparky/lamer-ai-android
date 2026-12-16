@@ -12,6 +12,10 @@ cmake --build "$TMP/build" --parallel 2
 c++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
   "$ROOT/app/src/main/cpp/lamer_engine.cpp" "$ROOT/app/src/main/cpp/quant_kernels.cpp" "$ROOT/tests/native_engine_smoke.cpp" \
   -pthread -o "$TMP/lamer-engine-smoke"
+c++ -std=c++17 -O2 -pthread -Wall -Wextra -Wpedantic -Werror \
+  "$ROOT/app/src/main/cpp/lamer_engine.cpp" "$ROOT/app/src/main/cpp/quant_kernels.cpp" "$ROOT/tests/q4k_engine_smoke.cpp" \
+  -o "$TMP/q4k-engine-smoke"
+"$TMP/q4k-engine-smoke"
 "$TMP/lamer-engine-smoke"
 c++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
   "$ROOT/app/src/main/cpp/quant_kernels.cpp" "$ROOT/tests/quantization_check.cpp" \
