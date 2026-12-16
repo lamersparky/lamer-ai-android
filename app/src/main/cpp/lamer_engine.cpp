@@ -360,7 +360,7 @@ struct InferenceEngine::Impl {
         for(uint32_t i=0;i<layers;++i){std::string p="layers."+std::to_string(i)+".";if(!req(p+"attn_norm.weight",{hidden})||!req(p+"attn_q.weight",{heads*headDim,hidden})||!req(p+"attn_k.weight",{kvHeads*headDim,hidden})||!req(p+"attn_v.weight",{kvHeads*headDim,hidden})||!req(p+"attn_output.weight",{hidden,heads*headDim})||!req(p+"ffn_norm.weight",{hidden})||!req(p+"ffn_gate.weight",{ffn,hidden})||!req(p+"ffn_up.weight",{ffn,hidden})||!req(p+"ffn_down.weight",{hidden,ffn})){e="Missing or incompatible dense decoder tensors in layer "+std::to_string(i)+".";return false;}}
         auto bias=t("output.bias");if(bias&&!shape(*bias,{vocabN})){e="Invalid output.bias shape.";return false;}return true;
     }
-    bool step(uint32_t token,uint32_t pos,std::vector<float>&logits,std::atomic<bool>&cancel,std::string&e){
+    bool step(uint32_t token,uint32_t pos,std::vector<float>&logits,std::atomic<bool>&cancel,std::string&e,bool produceLogits=true){
         if(pos>=uint32_t(context)){e="Context window exhausted.";return false;}
         auto& x=workspace.x; x.resize(hidden);
         const Tensor&emb=*tokenEmbedding;const size_t embBase=size_t(token)*hidden;
@@ -431,6 +431,7 @@ struct InferenceEngine::Impl {
             if(isKQuant(*w.ffnDown))q8.prepare(gate);
             mv(*w.ffnDown,gate,proj,cpuPool.get(),isKQuant(*w.ffnDown)?&q8:nullptr);add(x,proj);
         }
+        if(!produceLogits){logits.clear();return true;}
         norm(x,*outputNorm,eps,n);
         if(isKQuant(*outputWeight))q8.prepare(n);
         mv(*outputWeight,n,logits,cpuPool.get(),isKQuant(*outputWeight)?&q8:nullptr);
@@ -472,7 +473,8 @@ bool InferenceEngine::generate(const std::vector<std::string>&roles,const std::v
     impl_->perf.promptTokens=uint32_t(ids.size());
     cancelled_.store(false);std::vector<float>logits;
     const auto prefillStart=std::chrono::steady_clock::now();
-    for(uint32_t i=0;i<ids.size();++i)if(!impl_->step(ids[i],i,logits,cancelled_,e))return false;
+    for(uint32_t i=0;i<ids.size();++i)
+        if(!impl_->step(ids[i],i,logits,cancelled_,e,i+1==ids.size()))return false;
     const auto prefillEnd=std::chrono::steady_clock::now();
     impl_->perf.prefillSeconds=std::chrono::duration<double>(prefillEnd-prefillStart).count();
     std::string pending;uint32_t limit=std::min(impl_->maxNew,uint32_t(impl_->context)-uint32_t(ids.size()));
