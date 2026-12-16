@@ -91,6 +91,16 @@ int main(){try{
  check(q6kByteCount(multiInput.size())==6*Q6K_BLOCK_BYTES,"Q6_K six-block row size");
  const float q4MultiRef=q4kDot(q4Multi.data(),multiInput.data(),multiInput.size());
  const float q4MultiQ8=q4kDotQ8K(q4Multi.data(),multiQ8.data(),multiScales.data(),multiSums.data(),multiInput.size());
+ const uint8_t* q4Rows[4]={q4Multi.data(),q4Multi.data(),q4Multi.data(),q4Multi.data()};
+ float q4RowsOut[4]{};
+ q4kDotQ8K4(q4Rows,4,multiQ8.data(),multiScales.data(),multiSums.data(),multiInput.size(),q4RowsOut);
+ for(float value:q4RowsOut)
+  check(std::fabs(value-q4MultiQ8)<1e-5f,"Q4_K four-row shared-activation projection matches single-row path");
+ float q4TailOut[3]{};
+ q4kDotQ8K4(q4Rows,3,multiQ8.data(),multiScales.data(),multiSums.data(),multiInput.size(),q4TailOut);
+ for(float value:q4TailOut)
+  check(std::fabs(value-q4MultiQ8)<1e-5f,"Q4_K partial row group matches single-row path");
+
  check(std::fabs(q4MultiQ8-q4MultiRef)<0.025f*std::fabs(q4MultiRef)+0.02f,"Q4_K six-block Q8 indexing");
  const float q6MultiRef=q6kDot(q6Multi.data(),multiInput.data(),multiInput.size());
  const float q6MultiQ8=q6kDotQ8K(q6Multi.data(),multiQ8.data(),multiScales.data(),multiSums.data(),multiInput.size());
