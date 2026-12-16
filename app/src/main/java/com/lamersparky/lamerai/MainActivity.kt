@@ -227,10 +227,14 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, checked -> preferences.edit().putBoolean("speak_replies", checked).apply() }
         })
         root.addView(text("Android TextToSpeech is the first voice target. Piper/ONNX integration is a later native milestone; no voice models are bundled.", 13f, 0xFFBBBBBB.toInt()))
-        root.addView(text("About", 14f, -1)); root.addView(text("LAMER-AI Android 0.1.0\nLocal-first • LAMER-LM • Android 7.0+\n\nA new Android implementation based on the LAMER-AI 0.11 desktop feature set.", 13f, 0xFFBBBBBB.toInt()))
+        root.addView(text("About", 14f, -1)); root.addView(text("LAMER-AI Android 0.1.0\nLocal-first • GGUF + LAMER-LM • Android 7.0+\n\nA new Android implementation based on the LAMER-AI 0.11 desktop feature set.", 13f, 0xFFBBBBBB.toInt()))
         root.addView(Button(this).apply { text = "VIEW MIT LICENSE"; setOnClickListener {
             val license = assets.open("LICENSE").bufferedReader().use { it.readText() }
             AlertDialog.Builder(this@MainActivity).setTitle("MIT License").setMessage(license).setPositiveButton("Close", null).show()
+        } })
+        root.addView(Button(this).apply { text = "VIEW LLAMA.CPP LICENSE"; setOnClickListener {
+            val license = assets.open("LLAMA_CPP_LICENSE").bufferedReader().use { it.readText() }
+            AlertDialog.Builder(this@MainActivity).setTitle("llama.cpp MIT License").setMessage(license).setPositiveButton("Close", null).show()
         } })
     }
 
