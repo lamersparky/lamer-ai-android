@@ -179,6 +179,11 @@ checks = {
         and "tests/quantization_check.cpp" in read("tests/run-native-checks.sh")
         and "tests/q4k_engine_smoke.cpp" in read("tests/run-native-checks.sh")
     ),
+    "Quantized matrix microbenchmark is part of CI": (
+        "tests/run-quantized-matvec-bench.sh" in read(".github/workflows/android-build.yml")
+        and "q4kDotQ8K4" in read("tests/quantized_matvec_bench.cpp")
+        and "Q4_K four-row speedup" in read("tests/quantized_matvec_bench.cpp")
+    ),
     "Gemma 4 architecture checks are part of CI": "tests/run-gemma4-checks.sh" in read(".github/workflows/android-build.yml"),
 }
 
