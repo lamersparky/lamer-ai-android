@@ -9,6 +9,10 @@ elseif(ANDROID AND ANDROID_ABI STREQUAL "x86_64")
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
   set_source_files_properties(quant_dotprod.cpp PROPERTIES COMPILE_OPTIONS "-mavx2")
   set_source_files_properties(float_dotprod.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-mf16c")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+  # Keep the main library at baseline ARMv8-A; isolate DOTPROD in this file.
+  # quant_kernels.cpp checks HWCAP before calling any function from this object.
+  set_source_files_properties(quant_dotprod.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8.2-a+dotprod")
 endif()
 add_library(lamerai-native SHARED native_engine.cpp lamer_engine.cpp gemma4_text.cpp quant_kernels.cpp quant_dotprod.cpp float_dotprod.cpp)
 target_compile_features(lamerai-native PRIVATE cxx_std_17)
