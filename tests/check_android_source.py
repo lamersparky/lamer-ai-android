@@ -96,6 +96,7 @@ checks = {
     "Q4_K low-bit tensor kernels are built and tested": (
         "quant_kernels.cpp" in cmake and "q4kDot" in engine_core
         and "tests/quantization_check.cpp" in read("tests/run-native-checks.sh")
+        and "tests/q4k_engine_smoke.cpp" in read("tests/run-native-checks.sh")
     ),
     "Gemma 4 architecture checks are part of CI": "tests/run-gemma4-checks.sh" in read(".github/workflows/android-build.yml"),
 }
