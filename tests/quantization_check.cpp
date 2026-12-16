@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 using namespace lamer::quant;
@@ -37,5 +38,22 @@ int main(){try{
  check(std::fabs(q6kDot(q6.data(),x.data(),x.size())-256.0f)<1e-4f,"Q6_K dot product");
  bool q6Rejected=false;try{(void)q6kByteCount(255);}catch(const std::invalid_argument&){q6Rejected=true;}
  check(q6Rejected,"Q6_K rejects incomplete block");
- std::cout<<"PASS Q4_K/Q6_K layouts, bit unpacking, scales, dequantized lookup, dot products\n";return 0;
+
+ // Quantize a mixed-sign activation vector once and compare integer-dot paths
+ // with the scalar dequantize-then-dot references.
+ std::vector<float> activations(256);
+ for(size_t i=0;i<activations.size();++i)
+  activations[i]=std::sin(float(i)*0.071f)*1.7f+std::cos(float(i)*0.019f)*0.3f;
+ std::vector<int8_t> q8;std::vector<float> q8Scales;std::vector<int16_t> q8Sums;
+ quantizeQ8K(activations.data(),activations.size(),q8,q8Scales,q8Sums);
+ const float q4Reference=q4kDot(block.data(),activations.data(),activations.size());
+ const float q4Integer=q4kDotQ8K(block.data(),q8.data(),q8Scales.data(),q8Sums.data(),activations.size());
+ check(std::fabs(q4Integer-q4Reference)<0.025f*std::fabs(q4Reference)+0.01f,"Q4_K Q8_K integer dot accuracy");
+ const float q6Reference=q6kDot(q6.data(),activations.data(),activations.size());
+ const float q6Integer=q6kDotQ8K(q6.data(),q8.data(),q8Scales.data(),q8Sums.data(),activations.size());
+ check(std::fabs(q6Integer-q6Reference)<0.025f*std::fabs(q6Reference)+0.01f,"Q6_K Q8_K integer dot accuracy");
+ bool nonFiniteRejected=false;activations[4]=std::numeric_limits<float>::quiet_NaN();
+ try{quantizeQ8K(activations.data(),activations.size(),q8,q8Scales,q8Sums);}catch(const std::invalid_argument&){nonFiniteRejected=true;}
+ check(nonFiniteRejected,"Q8_K rejects non-finite activations");
+ std::cout<<"PASS Q4_K/Q6_K layouts, Q8_K activation quantization, integer dot products and accuracy\n";return 0;
  }catch(const std::exception& e){std::cerr<<"FAIL Q4_K checks: "<<e.what()<<'\n';return 1;}}
