@@ -44,6 +44,8 @@ gradle :app:assembleDebug --no-daemon
 
 The GitHub Actions workflow installs the required SDK/NDK/CMake components, runs source-contract checks, compiles the native code and smoke test, and assembles a debug APK.
 
+The in-app status line reports prompt prefill and decode tokens per second after a generation. See [`docs/PERFORMANCE_BENCHMARK.md`](docs/PERFORMANCE_BENCHMARK.md) for the fair-comparison protocol and the conditions required to claim the 10× target.
+
 ## Verification status
 
 The native engine's host smoke test builds the JNI shared library with `-Werror`, writes a synthetic LAMER-LM model, loads it, exercises tokenization, a complete one-layer transformer forward pass, greedy sampling, the streaming callback, and unload. This verifies the runtime mechanics against a tiny synthetic model. It is **not** a quality test for a trained language model.
