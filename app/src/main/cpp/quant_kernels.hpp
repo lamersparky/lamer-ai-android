@@ -21,6 +21,10 @@ void quantizeQ8K(const float* input,size_t valueCount,
                   std::vector<int16_t>& groupSums);
 float q4kDotQ8K(const uint8_t* weights,const int8_t* quantized,
                 const float* blockScales,const int16_t* groupSums,size_t valueCount);
+// Computes up to four adjacent Q4_K matrix rows with one shared Q8_K activation.
+void q4kDotQ8K4(const uint8_t* const* rowWeights,size_t rowCount,
+                 const int8_t* quantized,const float* blockScales,
+                 const int16_t* groupSums,size_t valueCount,float* output);
 float q6kDotQ8K(const uint8_t* weights,const int8_t* quantized,
                 const float* blockScales,const int16_t* groupSums,size_t valueCount);
 }
