@@ -23,11 +23,12 @@ The 10× target is demonstrated only when the ratio is at least 10.0 on the same
 ## Current optimization set
 
 - Read-only memory-mapped model weights to avoid a second full-model heap copy.
-- ARM64 NEON F32 and F16 matrix-vector products, with portable scalar fallbacks.
-- Q8_K activation quantization once per matrix-vector operation, reused across all output rows.
+- ARM64 NEON F32/F16 and runtime-dispatched x86-64 AVX2/FMA F32 plus AVX2/FMA/F16C F16 matrix-vector products, with portable scalar fallbacks.
+- Reusable Q8_K activation scratch. Q/K/V projections share one quantization of their common normalized input; feed-forward gate/up projections do the same.
 - Q4_K/Q6_K int8-by-int8 dot products using ARM64 NEON and runtime-dispatched SDOT, or x86-64 AVX2 when supported, with scalar fallback.
 - Persistent CPU workers for large matrix-vector output rows.
 - Layer tensor pointers bound once when a model loads.
+- Per-token decoder vectors retain their capacity across decode steps, avoiding repeated allocation and release of the same scratch buffers.
 - RoPE angles calculated once per position and reused across query/key vectors.
 - Avoid the final decoder pass when the output-token limit has already been reached.
 
