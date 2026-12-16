@@ -24,6 +24,7 @@ The 10× target is demonstrated only when the ratio is at least 10.0 on the same
 
 - Read-only memory-mapped model weights to avoid a second full-model heap copy.
 - ARM64 NEON F32/F16 and runtime-dispatched x86-64 AVX2/FMA F32 plus AVX2/FMA/F16C F16 matrix-vector products, with portable scalar fallbacks.
+- Runtime-dispatched x86 AVX2/FMA dot products and vectorized attention value accumulation, with the existing ARM64 NEON path retained.
 - Reusable Q8_K activation scratch. Q/K/V projections share one quantization of their common normalized input; feed-forward gate/up projections do the same.
 - Q4_K/Q6_K int8-by-int8 dot products using ARM64 NEON and runtime-dispatched SDOT, or x86-64 AVX2 when supported, with scalar fallback.
 - Persistent CPU workers for large matrix-vector output rows.
