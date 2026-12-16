@@ -20,9 +20,14 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(__x86_64__)
+#include <cpuid.h>
+#endif
 #if defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
+extern "C" float lamer_dot_f32_avx2(const float*,const float*,size_t);
+extern "C" float lamer_dot_f16_avx2(const uint8_t*,const float*,size_t);
 
 namespace lamer {
 namespace {
@@ -91,7 +96,32 @@ float dotFloat(const float *a,const float *b,size_t n){
     float sum=(s0+s1)+(s2+s3);for(;i<n;++i)sum=std::fma(a[i],b[i],sum);return sum;
 #endif
 }
+#if defined(__x86_64__)
+struct X86FloatFeatures { bool avx2Fma=false; bool f16c=false; };
+const X86FloatFeatures& x86FloatFeatures() {
+    static const X86FloatFeatures features=[] {
+        X86FloatFeatures result;
+        uint32_t eax=0,ebx=0,ecx=0,edx=0;
+        if(!__get_cpuid(1,&eax,&ebx,&ecx,&edx))return result;
+        const uint32_t required=(1U<<27)|(1U<<28)|(1U<<12);
+        if((ecx&required)!=required)return result;
+        uint32_t xcr0=0,xcr1=0;
+        __asm__ volatile(".byte 0x0f,0x01,0xd0":"=a"(xcr0),"=d"(xcr1):"c"(0));
+        (void)xcr1;
+        if((xcr0&0x6U)!=0x6U)return result;
+        if(!__get_cpuid_count(7,0,&eax,&ebx,&ecx,&edx)||(ebx&(1U<<5))==0)return result;
+        result.avx2Fma=true;
+        result.f16c=(__get_cpuid(1,&eax,&ebx,&ecx,&edx)&&((ecx&(1U<<29))!=0));
+        return result;
+    }();
+    return features;
+}
+#endif
 float dotF32Weights(const uint8_t *a,const float *b,size_t n){
+#if defined(__x86_64__)
+    if(x86FloatFeatures().avx2Fma)
+        return lamer_dot_f32_avx2(reinterpret_cast<const float*>(a),b,n);
+#endif
 #if defined(__aarch64__) && defined(__ARM_NEON)
     float32x4_t a0=vdupq_n_f32(0),a1=vdupq_n_f32(0),a2=vdupq_n_f32(0),a3=vdupq_n_f32(0);
     size_t i=0;
@@ -139,6 +169,10 @@ float32x4_t half4ToFloat(uint16x4_t input){
 }
 #endif
 float dotF16Weights(const uint8_t* weights,const float* input,size_t n){
+#if defined(__x86_64__)
+    if(x86FloatFeatures().avx2Fma&&x86FloatFeatures().f16c)
+        return lamer_dot_f16_avx2(weights,input,n);
+#endif
 #if defined(__aarch64__) && defined(__ARM_NEON)
     float32x4_t a0=vdupq_n_f32(0),a1=vdupq_n_f32(0),a2=vdupq_n_f32(0),a3=vdupq_n_f32(0);
     size_t i=0;
