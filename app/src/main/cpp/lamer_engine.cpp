@@ -123,6 +123,9 @@ float dotF32Weights(const uint8_t *a,const float *b,size_t n){
     return sum;
 #endif
 }
+float dotFloat(const float* a,const float* b,size_t n) {
+    return dotF32Weights(reinterpret_cast<const uint8_t*>(a),b,n);
+}
 #if defined(__aarch64__) && defined(__ARM_NEON)
 float32x4_t half4ToFloat(uint16x4_t input){
     const uint32x4_t bits=vmovl_u16(input);
