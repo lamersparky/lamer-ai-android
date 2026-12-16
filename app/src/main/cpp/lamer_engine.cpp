@@ -1,4 +1,7 @@
 #include "lamer_engine.hpp"
+#if defined(LAMER_HAS_GGUF_BACKEND)
+#include "gguf_engine.hpp"
+#endif
 #include "quant_kernels.hpp"
 #include "cpu_pool.hpp"
 #include <algorithm>
@@ -290,6 +293,9 @@ std::string promptFor(const std::vector<std::string>&r,const std::vector<std::st
 }
 }
 struct InferenceEngine::Impl {
+#if defined(LAMER_HAS_GGUF_BACKEND)
+    std::unique_ptr<GgufEngine> gguf;
+#endif
     uint32_t vocabN=0,hidden=0,ffn=0,layers=0,heads=0,kvHeads=0,maxCtx=0,bos=UINT32_MAX,eos=UINT32_MAX,maxNew=256,headDim=0;
     int context=0; float eps=1e-5f,theta=10000.f;
     unsigned cpuThreads=1;
@@ -484,15 +490,42 @@ InferenceEngine::InferenceEngine():impl_(new Impl()){}
 InferenceEngine::~InferenceEngine()=default;
 bool InferenceEngine::loadModel(const std::string&p,int c,std::string&e){
     cancelled_.store(true);impl_.reset(new Impl());cancelled_.store(false);
-    try{return impl_->load(p,c,e);}catch(const std::bad_alloc&){e="Not enough memory to load this model.";return false;}
+    try{
+#if defined(LAMER_HAS_GGUF_BACKEND)
+        bool isGguf=p.size()>=5&&p.compare(p.size()-5,5,".gguf")==0;
+        if(!isGguf){std::ifstream probe(p,std::ios::binary);char magic[4]{};isGguf=probe.read(magic,4)&&std::memcmp(magic,"GGUF",4)==0;}
+        if(isGguf){impl_->gguf.reset(new GgufEngine());return impl_->gguf->loadModel(p,c,e);}
+#endif
+        return impl_->load(p,c,e);
+    }catch(const std::bad_alloc&){e="Not enough memory to load this model.";return false;}
 }
 void InferenceEngine::unloadModel(){cancelled_.store(true);impl_.reset(new Impl());}
-bool InferenceEngine::isModelLoaded()const{return impl_&&!impl_->weights.empty()&&!impl_->keys.empty();}
-std::string InferenceEngine::backendStatus()const{return "LAMER Native Inference Engine v0.1 (C++17 CPU; LAMER-LM v1; no llama.cpp dependency)";}
-std::string InferenceEngine::lastPerformance()const{return impl_?impl_->performance():"No generation benchmark recorded.";}
+bool InferenceEngine::isModelLoaded()const{
+#if defined(LAMER_HAS_GGUF_BACKEND)
+    if(impl_&&impl_->gguf)return impl_->gguf->isModelLoaded();
+#endif
+    return impl_&&!impl_->weights.empty()&&!impl_->keys.empty();
+}
+std::string InferenceEngine::backendStatus()const{
+#if defined(LAMER_HAS_GGUF_BACKEND)
+    if(impl_&&impl_->gguf)return impl_->gguf->backendStatus();
+    return "LAMER Native Engine • LAMER-LM + embedded GGUF runtime";
+#else
+    return "LAMER Native Inference Engine v0.1 (C++17 CPU; LAMER-LM v1)";
+#endif
+}
+std::string InferenceEngine::lastPerformance()const{
+#if defined(LAMER_HAS_GGUF_BACKEND)
+    if(impl_&&impl_->gguf)return impl_->gguf->lastPerformance();
+#endif
+    return impl_?impl_->performance():"No generation benchmark recorded.";
+}
 void InferenceEngine::cancel(){cancelled_.store(true);}
 bool InferenceEngine::generate(const std::vector<std::string>&roles,const std::vector<std::string>&contents,const TokenCallback&callback,std::string&e){
-    if(!isModelLoaded()){e="No LAMER-LM model loaded. Import a .lmodel package.";return false;}
+#if defined(LAMER_HAS_GGUF_BACKEND)
+    if(impl_&&impl_->gguf)return impl_->gguf->generate(roles,contents,callback,cancelled_,e);
+#endif
+    if(!isModelLoaded()){e="No model loaded. Import a .gguf or .lmodel model package.";return false;}
     if(roles.empty()||roles.size()>25||roles.size()!=contents.size()){e="Invalid chat history.";return false;}
     for(const auto&r:roles)if(r!="system"&&r!="user"&&r!="assistant"){e="Unsupported message role.";return false;}
     std::vector<uint32_t>ids;if(!impl_->tokenizePrompt(promptFor(roles,contents),ids,e))return false;
