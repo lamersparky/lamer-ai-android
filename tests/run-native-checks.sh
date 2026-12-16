@@ -9,16 +9,22 @@ cmake -S "$ROOT/app/src/main/cpp" -B "$TMP/build" \
   -DCMAKE_CXX_FLAGS="-I$JHOME/include -I$JHOME/include/linux -Werror" \
   -DCMAKE_BUILD_TYPE=Release
 cmake --build "$TMP/build" --parallel 2
+DOT_FLAGS=()
+case "$(uname -m)" in
+  x86_64|amd64) DOT_FLAGS=(-mavx2) ;;
+esac
+c++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror "${DOT_FLAGS[@]}" \
+  -c "$ROOT/app/src/main/cpp/quant_dotprod.cpp" -o "$TMP/quant-dotprod.o"
 c++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
-  "$ROOT/app/src/main/cpp/lamer_engine.cpp" "$ROOT/app/src/main/cpp/quant_kernels.cpp" "$ROOT/app/src/main/cpp/quant_dotprod.cpp" "$ROOT/tests/native_engine_smoke.cpp" \
+  "$ROOT/app/src/main/cpp/lamer_engine.cpp" "$ROOT/app/src/main/cpp/quant_kernels.cpp" "$TMP/quant-dotprod.o" "$ROOT/tests/native_engine_smoke.cpp" \
   -pthread -o "$TMP/lamer-engine-smoke"
 c++ -std=c++17 -O2 -pthread -Wall -Wextra -Wpedantic -Werror \
-  "$ROOT/app/src/main/cpp/lamer_engine.cpp" "$ROOT/app/src/main/cpp/quant_kernels.cpp" "$ROOT/app/src/main/cpp/quant_dotprod.cpp" "$ROOT/tests/q4k_engine_smoke.cpp" \
+  "$ROOT/app/src/main/cpp/lamer_engine.cpp" "$ROOT/app/src/main/cpp/quant_kernels.cpp" "$TMP/quant-dotprod.o" "$ROOT/tests/q4k_engine_smoke.cpp" \
   -o "$TMP/q4k-engine-smoke"
 "$TMP/q4k-engine-smoke"
 "$TMP/lamer-engine-smoke"
 c++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
-  "$ROOT/app/src/main/cpp/quant_kernels.cpp" "$ROOT/app/src/main/cpp/quant_dotprod.cpp" "$ROOT/tests/quantization_check.cpp" \
+  "$ROOT/app/src/main/cpp/quant_kernels.cpp" "$TMP/quant-dotprod.o" "$ROOT/tests/quantization_check.cpp" \
   -o "$TMP/quantization-check"
 "$TMP/quantization-check"
 
