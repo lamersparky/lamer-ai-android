@@ -128,9 +128,30 @@ extern "C" int32_t lamer_dot_q6_subgroup(const uint8_t* low,const uint8_t* high,
 
 extern "C" void lamer_dot_q4_block(const uint8_t* packed,const int8_t* activations,int32_t* output) {
     if(!packed||!activations||!output)return;
+#if defined(__aarch64__) && defined(__ARM_FEATURE_DOTPROD)
+    // Each packed byte contains two adjacent 4-bit groups. Decode both from
+    // one load and feed SDOT in parallel, halving packed-weight load traffic.
+    const uint8x16_t nibbleMask=vdupq_n_u8(15);
+    for(unsigned pair=0;pair<4;++pair) {
+        const uint8_t* source=packed+pair*32U;
+        const int8_t* evenActivations=activations+pair*64U;
+        const int8_t* oddActivations=evenActivations+32U;
+        int32x4_t even=vdupq_n_s32(0),odd=vdupq_n_s32(0);
+        for(unsigned offset=0;offset<32;offset+=16) {
+            const uint8x16_t raw=vld1q_u8(source+offset);
+            const uint8x16_t low=vandq_u8(raw,nibbleMask);
+            const uint8x16_t high=vshrq_n_u8(raw,4);
+            even=vdotq_s32(even,vreinterpretq_s8_u8(low),vld1q_s8(evenActivations+offset));
+            odd=vdotq_s32(odd,vreinterpretq_s8_u8(high),vld1q_s8(oddActivations+offset));
+        }
+        output[pair*2U]=vaddvq_s32(even);
+        output[pair*2U+1U]=vaddvq_s32(odd);
+    }
+#else
     for(unsigned group=0;group<8;++group)
         output[group]=lamer_dot_q4_group(packed+(group/2U)*32U,
                                          activations+group*32U,(group&1U)!=0);
+#endif
 }
 
 extern "C" void lamer_dot_q6_block(const uint8_t* block,const int8_t* activations,
