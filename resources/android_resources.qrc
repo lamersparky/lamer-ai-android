@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/android">
+    <file alias="brand-logo.png">brand-logo.png</file>
+  </qresource>
+</RCC>
