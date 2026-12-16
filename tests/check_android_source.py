@@ -94,7 +94,7 @@ checks = {
         and (ROOT / "app/src/main/cpp/cpu_pool.hpp").is_file()
     ),
     "Q4_K low-bit tensor kernels are built and tested": (
-        "quant_kernels.cpp" in cmake and "q4kDot" in engine_core
+        "quant_kernels.cpp" in cmake and "q4kDot" in engine_core and "q6kDot" in engine_core
         and "tests/quantization_check.cpp" in read("tests/run-native-checks.sh")
         and "tests/q4k_engine_smoke.cpp" in read("tests/run-native-checks.sh")
     ),
