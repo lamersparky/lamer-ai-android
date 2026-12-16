@@ -118,6 +118,47 @@ float dotF32Weights(const uint8_t *a,const float *b,size_t n){
     return sum;
 #endif
 }
+#if defined(__aarch64__) && defined(__ARM_NEON)
+float32x4_t half4ToFloat(uint16x4_t input){
+    const uint32x4_t bits=vmovl_u16(input);
+    const uint32x4_t sign=vshlq_n_u32(vandq_u32(bits,vdupq_n_u32(0x8000U)),16);
+    const uint32x4_t exponent=vandq_u32(vshrq_n_u32(bits,10),vdupq_n_u32(31U));
+    const uint32x4_t mantissa=vandq_u32(bits,vdupq_n_u32(1023U));
+    const uint32x4_t normalExponent=vshlq_n_u32(vaddq_u32(exponent,vdupq_n_u32(112U)),23);
+    const uint32x4_t floatMantissa=vshlq_n_u32(mantissa,13);
+    const uint32x4_t floatBits=vorrq_u32(sign,vorrq_u32(normalExponent,floatMantissa));
+    alignas(16) uint16_t source[4];
+    alignas(16) float output[4];
+    vst1_u16(source,input);
+    vst1q_f32(output,vreinterpretq_f32_u32(floatBits));
+    for(unsigned lane=0;lane<4;++lane){
+        const unsigned e=source[lane]&0x7c00U;
+        if(e==0||e==0x7c00U)output[lane]=half(source[lane]);
+    }
+    return vld1q_f32(output);
+}
+#endif
+float dotF16Weights(const uint8_t* weights,const float* input,size_t n){
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    float32x4_t a0=vdupq_n_f32(0),a1=vdupq_n_f32(0),a2=vdupq_n_f32(0),a3=vdupq_n_f32(0);
+    size_t i=0;
+    for(;i+16<=n;i+=16){
+        const uint16x8_t h0=vreinterpretq_u16_u8(vld1q_u8(weights+i*2));
+        const uint16x8_t h1=vreinterpretq_u16_u8(vld1q_u8(weights+(i+8)*2));
+        a0=vfmaq_f32(a0,half4ToFloat(vget_low_u16(h0)),vld1q_f32(input+i));
+        a1=vfmaq_f32(a1,half4ToFloat(vget_high_u16(h0)),vld1q_f32(input+i+4));
+        a2=vfmaq_f32(a2,half4ToFloat(vget_low_u16(h1)),vld1q_f32(input+i+8));
+        a3=vfmaq_f32(a3,half4ToFloat(vget_high_u16(h1)),vld1q_f32(input+i+12));
+    }
+    float sum=vaddvq_f32(vaddq_f32(vaddq_f32(a0,a1),vaddq_f32(a2,a3)));
+    for(;i<n;++i){uint16_t h=0;std::memcpy(&h,weights+i*2,2);sum=std::fma(half(h),input[i],sum);}
+    return sum;
+#else
+    float sum=0.0f;
+    for(size_t i=0;i<n;++i){uint16_t h=0;std::memcpy(&h,weights+i*2,2);sum=std::fma(half(h),input[i],sum);}
+    return sum;
+#endif
+}
 void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y,CpuPool*pool=nullptr){
     const size_t rows=size_t(w.dims[0]),cols=size_t(w.dims[1]);y.assign(rows,0.0f);
     const size_t q4RowBytes=w.type==2?quant::q4kByteCount(cols):0;
@@ -126,11 +167,7 @@ void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y,CpuPool*p
         if(w.type==0)y[r]=dotF32Weights(w.raw()+r*cols*4,x.data(),cols);
         else if(w.type==2)y[r]=quant::q4kDot(w.raw()+r*q4RowBytes,x.data(),cols);
         else if(w.type==3)y[r]=quant::q6kDot(w.raw()+r*q6RowBytes,x.data(),cols);
-        else {
-            const uint8_t *row=w.raw()+r*cols*2;float sum=0;
-            for(size_t c=0;c<cols;++c){uint16_t bits=0;std::memcpy(&bits,row+c*2,2);sum=std::fma(half(bits),x[c],sum);}
-            y[r]=sum;
-        }
+        else y[r]=dotF16Weights(w.raw()+r*cols*2,x.data(),cols);
     };
     if(pool)pool->parallelFor(rows,calculate);else for(size_t r=0;r<rows;++r)calculate(r);
 }
