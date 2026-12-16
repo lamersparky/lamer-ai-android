@@ -163,10 +163,15 @@ void mv(const Tensor&w,const std::vector<float>&x,std::vector<float>&y,CpuPool*p
     const size_t rows=size_t(w.dims[0]),cols=size_t(w.dims[1]);y.assign(rows,0.0f);
     const size_t q4RowBytes=w.type==2?quant::q4kByteCount(cols):0;
     const size_t q6RowBytes=w.type==3?quant::q6kByteCount(cols):0;
+    std::vector<int8_t> q8;
+    std::vector<float> q8Scales;
+    std::vector<int16_t> q8Sums;
+    if(w.type==2||w.type==3)
+        quant::quantizeQ8K(x.data(),cols,q8,q8Scales,q8Sums);
     const auto calculate=[&](size_t r){
         if(w.type==0)y[r]=dotF32Weights(w.raw()+r*cols*4,x.data(),cols);
-        else if(w.type==2)y[r]=quant::q4kDot(w.raw()+r*q4RowBytes,x.data(),cols);
-        else if(w.type==3)y[r]=quant::q6kDot(w.raw()+r*q6RowBytes,x.data(),cols);
+        else if(w.type==2)y[r]=quant::q4kDotQ8K(w.raw()+r*q4RowBytes,q8.data(),q8Scales.data(),q8Sums.data(),cols);
+        else if(w.type==3)y[r]=quant::q6kDotQ8K(w.raw()+r*q6RowBytes,q8.data(),q8Scales.data(),q8Sums.data(),cols);
         else y[r]=dotF16Weights(w.raw()+r*cols*2,x.data(),cols);
     };
     if(pool)pool->parallelFor(rows,calculate);else for(size_t r=0;r<rows;++r)calculate(r);
