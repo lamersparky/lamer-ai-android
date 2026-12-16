@@ -80,6 +80,9 @@ checks = {
         "openReadOnly" in engine_core and "MAP_PRIVATE" in engine_core
         and "const uint8_t *mapped" in engine_core
     ),
+    "ARM64 F16 weights use vector conversion and matvec": (
+        "dotF16Weights" in engine_core and "half4ToFloat" in engine_core
+    ),
     "ARM64 attention value accumulation is vectorized": (
         "vfmaq_f32(accum" in engine_core and "values.data()+cp" in engine_core
     ),
