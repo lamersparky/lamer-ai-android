@@ -54,7 +54,7 @@ Each supplied message is formatted as `<|ROLE|>\nmessage\n`; the generation pref
 
 - F32, F16, and Q4_K tensors. Q4_K uses 256-value / 144-byte super-blocks with per-32-value 6-bit scale/minimum metadata. F16 and Q4_K weights are consumed without expanding the whole tensor to F32.
 - Read-only `mmap` weight access. The model package is mapped into the process address space and tensor payloads are referenced by file offset; pages are faulted in by the operating system as needed rather than copied into a second full-model heap allocation.
-- CPU kernels only. F32 matrix-vector products use ARM64 NEON with a portable fallback; output rows are distributed across a persistent pool of up to four CPU workers; Q4_K has ARM64 NEON and scalar paths; Q6_K currently has a scalar dot kernel. No GPU, NNAPI, Vulkan, or delegate acceleration yet.
+- CPU kernels only. F32 matrix-vector products use ARM64 NEON with a portable fallback; output rows are distributed across a persistent pool of up to four CPU workers; Q4_K has ARM64 NEON and scalar paths; Q6_K has ARM64 NEON and scalar paths. No GPU, NNAPI, Vulkan, or delegate acceleration yet.
 - F32 KV cache limited to 512 MiB; context is capped at 32,768 and further limited by the model and cache budget.
 - Greedy sampling only. Temperature, top-k, top-p, and repetition penalty are not implemented.
 - No model converter is included yet. A converter must validate both architecture and tokenizer before writing this format. Renaming a .gguf file is not conversion.
