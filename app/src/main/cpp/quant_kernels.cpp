@@ -181,17 +181,15 @@ float q6kDot(const uint8_t* blocks,const float* x,size_t n) {
 }
 
 namespace {
-bool hasArmDotProd() {
 #if defined(__ANDROID__) && defined(__aarch64__)
+bool hasArmDotProd() {
 #ifndef HWCAP_ASIMDDP
 #define HWCAP_ASIMDDP (1UL << 20)
 #endif
  static const bool available=(getauxval(AT_HWCAP)&HWCAP_ASIMDDP)!=0;
  return available;
-#else
- return false;
-#endif
 }
+#endif
 int32_t dotI8(const int8_t* a,const int8_t* b,size_t n) {
 #if defined(__ANDROID__) && defined(__aarch64__)
  if(hasArmDotProd())return lamer_dotprod_i8(a,b,n);
