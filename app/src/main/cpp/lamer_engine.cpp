@@ -239,16 +239,16 @@ void makeRopeAngles(uint32_t d,uint32_t pos,float theta,std::vector<float>&cosin
 void rope(std::vector<float>&x,uint32_t heads,uint32_t d,const std::vector<float>&cosine,const std::vector<float>&sine){
     for(uint32_t h=0;h<heads;++h)for(uint32_t i=0;i<d/2;++i){size_t p=size_t(h)*d+size_t(i)*2;float c=cosine[i],s=sine[i],u=x[p],v=x[p+1];x[p]=u*c-v*s;x[p+1]=u*s+v*c;}
 }
+#if defined(__x86_64__)
 void addScaled(float*dst,const float*src,float scale,size_t count) {
     if(!dst||!src||!count)return;
-#if defined(__x86_64__)
     if(lamer_cpu_has_avx2_fma()) {
         lamer_axpy_f32_avx2(dst,src,scale,count);
         return;
     }
-#endif
     for(size_t i=0;i<count;++i)dst[i]=std::fma(scale,src[i],dst[i]);
 }
+#endif
 std::string promptFor(const std::vector<std::string>&r,const std::vector<std::string>&c){
     std::string p;for(size_t i=0;i<r.size();++i)p+="<|"+r[i]+"|>\n"+c[i]+"\n";return p+"<|assistant|>\n";
 }
