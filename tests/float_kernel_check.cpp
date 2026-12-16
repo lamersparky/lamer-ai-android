@@ -7,6 +7,7 @@
 #include <vector>
 extern "C" float lamer_dot_f32_avx2(const float*,const float*,size_t);
 extern "C" float lamer_dot_f16_avx2(const uint8_t*,const float*,size_t);
+extern "C" void lamer_axpy_f32_avx2(float*,const float*,float,size_t);
 static void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 static uint16_t half(float value) {
     uint32_t bits=0;std::memcpy(&bits,&value,4);
@@ -59,6 +60,12 @@ int main(){try{
     check(std::fabs(f32-expected)<0.002f,"F32 AVX2 dot matches scalar reference");
     const float f16=lamer_dot_f16_avx2(halfWeights.data(),input.data(),n);
     check(std::fabs(f16-expectedHalf)<0.002f,"F16C AVX2 dot matches same-weight scalar reference");
+    std::vector<float> destination(n),source(n);
+    for(size_t i=0;i<n;++i){destination[i]=float(i%7)*0.1f;source[i]=std::sin(float(i)*0.023f);}
+    std::vector<float> reference=destination;
+    for(size_t i=0;i<n;++i)reference[i]=std::fma(0.375f,source[i],reference[i]);
+    lamer_axpy_f32_avx2(destination.data(),source.data(),0.375f,n);
+    for(size_t i=0;i<n;++i)check(std::fabs(destination[i]-reference[i])<1e-5f,"AVX2 attention AXPY matches scalar reference");
     std::cout<<"PASS x86 AVX2/FMA F32 and F16 matvec kernels with portable fallbacks\n";
     return 0;
 }catch(const std::exception& e){std::cerr<<"FAIL float kernels: "<<e.what()<<'\n';return 1;}}
