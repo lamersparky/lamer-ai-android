@@ -1,0 +1,13 @@
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+namespace lamer::quant {
+// GGML-compatible Q4_K super-blocks: 256 values in 144 bytes.
+// Each 32-value group has a 6-bit scale and 6-bit minimum.
+constexpr size_t Q4K_BLOCK_VALUES=256;
+constexpr size_t Q4K_BLOCK_BYTES=144;
+size_t q4kByteCount(size_t valueCount);
+float q4kValue(const uint8_t* blocks,size_t index);
+float q4kDot(const uint8_t* blocks,const float* vector,size_t valueCount);
+}
