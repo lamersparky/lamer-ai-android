@@ -1,6 +1,8 @@
 name: Android Build
 
 on:
+  # Feature branches are validated by pull_request below. Building them again
+  # on push doubles dependency traffic and can trigger Maven Central rate limits.
   push:
     branches: [main]
   pull_request:
@@ -11,12 +13,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-build-${{ github.ref }}
+  # A PR gets one shared concurrency group regardless of its merge-ref details.
+  # Main-branch pushes and manual dispatches retain their own ref-based groups.
+  group: android-build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   android-debug:
-    name: Build Android APK (ARM64 and additional configured ABIs)
+    name: Build Android APK (ARM64 and configured ABIs)
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -34,14 +38,31 @@ jobs:
           gradle-version: '9.3.1'
           cache-provider: basic
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android build components
+      # GitHub's Ubuntu image already contains Android command-line tools.
+      # Avoid android-actions/setup-android here: its current setup action
+      # still requests the removed SDK package named "tools".
+      - name: Configure Android SDK
         shell: bash
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager \
+          SDK_ROOT="/usr/local/lib/android/sdk"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            echo "Android sdkmanager not found at $SDKMANAGER" >&2
+            find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f -print || true
+            exit 1
+          fi
+          {
+            echo "ANDROID_HOME=$SDK_ROOT"
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+          } >> "$GITHUB_ENV"
+          {
+            echo "$SDK_ROOT/platform-tools"
+            echo "$SDK_ROOT/cmdline-tools/latest/bin"
+          } >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0" \
@@ -51,11 +72,46 @@ jobs:
       - name: Check Android source contracts
         run: python3 tests/check_android_source.py
 
-      - name: Compile native JNI fallback with host compiler
+      - name: Compile native engine and synthetic model smoke test
         run: bash tests/run-native-checks.sh
 
+      - name: Run quantized matrix microbenchmark
+        run: bash tests/run-quantized-matvec-bench.sh
+
+      - name: Run Gemma 4 E2B architecture checks
+        run: bash tests/run-gemma4-checks.sh
+
       - name: Assemble debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            log_file="$RUNNER_TEMP/gradle-assemble-${attempt}.log"
+            echo "Gradle APK assembly attempt ${attempt}/3"
+
+            if gradle :app:assembleDebug --no-daemon --stacktrace --console=plain >"$log_file" 2>&1; then
+              cat "$log_file"
+              exit 0
+            else
+              build_status=$?
+            fi
+
+            cat "$log_file"
+
+            # Retry only infrastructure failures. Source, Kotlin, C++, and
+            # Android packaging errors remain fail-fast.
+            if ! grep -Eiq 'HTTP 429|status code 429|Too Many Requests|HTTP 5[0-9][0-9]|status code 5[0-9][0-9]|timed out|Connection reset|Temporary failure|Could not (GET|HEAD)' "$log_file"; then
+              exit "$build_status"
+            fi
+
+            if [[ "$attempt" -lt 3 ]]; then
+              delay=$((attempt * 20))
+              echo "Temporary dependency repository failure; retrying in ${delay}s..."
+              sleep "$delay"
+            else
+              echo "Gradle dependency resolution remained unavailable after 3 attempts." >&2
+              exit "$build_status"
+            fi
+          done
 
       - name: Verify APK exists
         shell: bash
