@@ -154,22 +154,97 @@ class MainActivity : Activity() {
     }
 
     private fun showModels() {
-        clearContent(); root.addView(sectionTitle("Local Models"))
-        root.addView(text("GGUF models use the embedded CPU runtime. LAMER-LM v1 packages use the in-tree native engine. Models stay private to this device.", 13f, 0xFFBBBBBB.toInt()))
-        root.addView(text(models.selectedModel()?.let { "Selected: ${it.name}" } ?: "No model selected", 13f, 0xFFBBBBBB.toInt()))
-        root.addView(Button(this).apply { text = "IMPORT .GGUF / .LMODEL"; setOnClickListener {
-            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/octet-stream")
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            startActivityForResult(i, 100)
-        } }, lp(-1, dp(52)))
-        root.addView(Button(this).apply { text = "UNLOAD MODEL"; setOnClickListener { io.execute { engine.nativeUnloadModel(); activeModel = null; runOnUiThread { refreshStatus(); showModels() } } } }, lp(-1, dp(48)))
-        models.list().forEach { file ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8)) }
-            row.addView(text(file.name, 14f, -1)); row.addView(text("${file.length() / (1024 * 1024)} MiB", 12f, 0xFFAAAAAA.toInt()))
-            row.addView(Button(this).apply { text = "LOAD THIS MODEL"; setOnClickListener { loadModel(file) } })
-            root.addView(row)
+        clearContent()
+
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(2), dp(8), dp(2), dp(18))
         }
+
+        content.addView(sectionTitle("MODEL LIBRARY"))
+        val formatCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setBackgroundColor(0xFF202020.toInt())
+        }
+        formatCard.addView(text("GGUF + LAMER-LM", 17f, 0xFFFF746D.toInt()).apply {
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        formatCard.addView(text(
+            "GGUF (.gguf)  •  Embedded CPU runtime\nLAMER-LM (.lmodel)  •  Independent native engine\n\nModels are copied into private storage on this device.",
+            14f, 0xFFE0E0E0.toInt()
+        ))
+        content.addView(formatCard, lp(-1, -2))
+
+        content.addView(text(
+            models.selectedModel()?.let { "SELECTED MODEL\n${it.name}" } ?: "NO MODEL SELECTED",
+            14f, 0xFFE0E0E0.toInt()
+        ).apply {
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(4), dp(14), dp(4), dp(8))
+        })
+
+        content.addView(Button(this).apply {
+            text = "IMPORT .GGUF / .LMODEL"
+            textSize = 14f
+            minHeight = dp(56)
+            setOnClickListener { chooseModelFiles() }
+        }, lp(-1, dp(58)))
+        content.addView(text(
+            "Choose a .gguf model or a .lmodel LAMER package. Multiple GGUF shards can be selected together.",
+            12f, 0xFFAAAAAA.toInt()
+        ))
+
+        content.addView(Button(this).apply {
+            text = "UNLOAD MODEL"
+            setOnClickListener {
+                io.execute {
+                    engine.nativeUnloadModel()
+                    activeModel = null
+                    runOnUiThread { refreshStatus(); showModels() }
+                }
+            }
+        }, lp(-1, dp(48)))
+
+        val modelFiles = models.list()
+        if (modelFiles.isEmpty()) {
+            content.addView(text(
+                "No models imported yet. Use the button above to add a GGUF or LAMER-LM model.",
+                14f, 0xFFBBBBBB.toInt()
+            ).apply { setPadding(dp(6), dp(18), dp(6), dp(8)) })
+        } else {
+            content.addView(sectionTitle("IMPORTED MODELS"))
+            modelFiles.forEach { file ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    setBackgroundColor(0xFF1B1B1B.toInt())
+                }
+                row.addView(text(file.name, 14f, -1).apply { typeface = Typeface.DEFAULT_BOLD })
+                row.addView(text(
+                    "${file.length() / (1024 * 1024)} MiB  •  ${file.extension.uppercase(Locale.ROOT)}",
+                    12f, 0xFFAAAAAA.toInt()
+                ))
+                row.addView(Button(this).apply {
+                    text = "LOAD THIS MODEL"
+                    setOnClickListener { loadModel(file) }
+                })
+                content.addView(row, lp(-1, -2))
+                content.addView(View(this).apply { setBackgroundColor(0xFF303030.toInt()) }, lp(-1, dp(1)))
+            }
+        }
+
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun chooseModelFiles() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .setType("*/*")
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        startActivityForResult(intent, 100)
     }
 
     private fun loadModel(file: File) {
@@ -227,7 +302,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, checked -> preferences.edit().putBoolean("speak_replies", checked).apply() }
         })
         root.addView(text("Android TextToSpeech is the first voice target. Piper/ONNX integration is a later native milestone; no voice models are bundled.", 13f, 0xFFBBBBBB.toInt()))
-        root.addView(text("About", 14f, -1)); root.addView(text("LAMER-AI Android 0.1.0\nLocal-first • GGUF + LAMER-LM • Android 7.0+\n\nA new Android implementation based on the LAMER-AI 0.11 desktop feature set.", 13f, 0xFFBBBBBB.toInt()))
+        root.addView(text("About", 14f, -1)); root.addView(text("LAMER-AI Android ${BuildConfig.VERSION_NAME}\nLocal-first • GGUF + LAMER-LM • Android 7.0+\n\nA new Android implementation based on the LAMER-AI 0.11 desktop feature set.", 13f, 0xFFBBBBBB.toInt()))
         root.addView(Button(this).apply { text = "VIEW MIT LICENSE"; setOnClickListener {
             val license = assets.open("LICENSE").bufferedReader().use { it.readText() }
             AlertDialog.Builder(this@MainActivity).setTitle("MIT License").setMessage(license).setPositiveButton("Close", null).show()
