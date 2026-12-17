@@ -1,8 +1,10 @@
 name: Android Build
 
 on:
+  # Feature branches are validated by pull_request below. Building them again
+  # on push doubles dependency traffic and can trigger Maven Central rate limits.
   push:
-    branches: [main, feature/lamer-native-inference-v0]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -11,7 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-build-${{ github.event_name }}-${{ github.ref }}
+  # A PR gets one shared concurrency group regardless of its merge-ref details.
+  # Main-branch pushes and manual dispatches retain their own ref-based groups.
+  group: android-build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -78,7 +82,36 @@ jobs:
         run: bash tests/run-gemma4-checks.sh
 
       - name: Assemble debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            log_file="$RUNNER_TEMP/gradle-assemble-${attempt}.log"
+            echo "Gradle APK assembly attempt ${attempt}/3"
+
+            if gradle :app:assembleDebug --no-daemon --stacktrace --console=plain >"$log_file" 2>&1; then
+              cat "$log_file"
+              exit 0
+            else
+              build_status=$?
+            fi
+
+            cat "$log_file"
+
+            # Retry only infrastructure failures. Source, Kotlin, C++, and
+            # Android packaging errors remain fail-fast.
+            if ! grep -Eiq 'HTTP 429|status code 429|Too Many Requests|HTTP 5[0-9][0-9]|status code 5[0-9][0-9]|timed out|Connection reset|Temporary failure|Could not (GET|HEAD)' "$log_file"; then
+              exit "$build_status"
+            fi
+
+            if [[ "$attempt" -lt 3 ]]; then
+              delay=$((attempt * 20))
+              echo "Temporary dependency repository failure; retrying in ${delay}s..."
+              sleep "$delay"
+            else
+              echo "Gradle dependency resolution remained unavailable after 3 attempts." >&2
+              exit "$build_status"
+            fi
+          done
 
       - name: Verify APK exists
         shell: bash
