@@ -188,7 +188,7 @@ class MainActivity : Activity() {
         content.addView(Button(this).apply {
             text = "IMPORT .GGUF / .LMODEL"
             textSize = 14f
-            minHeight = dp(56)
+            minimumHeight = dp(56)
             setOnClickListener { chooseModelFiles() }
         }, lp(-1, dp(58)))
         content.addView(text(
